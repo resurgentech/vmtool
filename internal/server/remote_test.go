@@ -494,6 +494,7 @@ func TestCreateVMOverRemote(t *testing.T) {
 		"CloneImage " + base + " web vmtool",
 		"CreateVolume vmtool web-2.qcow2 5",
 		"Define web",
+		"Info web", // notes are written as soon as the domain exists
 		"Start web", "Info web",
 		"WaitForIP web 7s",
 		"Info web",
