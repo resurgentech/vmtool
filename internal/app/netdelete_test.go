@@ -77,8 +77,8 @@ func newDelEnv(t *testing.T) *delEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	c := &store.Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash(stTok)},
-		HostTokens: map[string]string{"hv1": tokenhash.Hash(delHostTok)}}
+	c := &store.Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash512(stTok)},
+		HostTokens: map[string]string{"hv1": tokenhash.Hash512(delHostTok)}}
 	var logs bytes.Buffer
 	inner := store.NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), store.Deps{Blob: blob.NewMemory(), DB: d}).Handler()
 	fs := &faultStore{faults: map[string]int{}}

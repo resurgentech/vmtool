@@ -49,7 +49,7 @@ func isPublic(doc *openapi3.T, op *openapi3.Operation) bool {
 }
 
 // requireBearer rejects, with 401, every request that is not a public
-// operation and does not carry `Authorization: Bearer <token>` whose SHA-256
+// operation and does not carry `Authorization: Bearer <token>` whose SHA-512
 // equals hash. An empty hash matches nothing. Unknown paths need the token
 // too, so an unauthenticated client learns nothing about which routes exist.
 func requireBearer(hash string, public *http.ServeMux, next http.Handler) http.Handler {
@@ -57,7 +57,7 @@ func requireBearer(hash string, public *http.ServeMux, next http.Handler) http.H
 }
 
 // requireAuth is requireBearer with the pulled key list behind it: the token
-// is checked against token_sha256 first (constant time); only on a miss is it
+// is checked against token_sha512 first (constant time); only on a miss is it
 // looked up in the list (which may refresh the list once). A key the list
 // holds passes exactly as the shared token does, and the request goes on
 // unchanged: whatever is forwarded later is the caller's own bearer.

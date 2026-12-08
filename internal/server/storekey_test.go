@@ -19,7 +19,7 @@ func TestServerStoreKeyOrder(t *testing.T) {
 	}
 	t.Setenv(config.TokenFileEnv, tf)
 	t.Setenv(config.ServerTokenEnv, "")
-	s := &Server{Config: &config.Config{Dir: dir, Name: "ws", Role: config.RoleWorkstation, TokenSHA256: config.Hash(testToken),
+	s := &Server{Config: &config.Config{Dir: dir, Name: "ws", Role: config.RoleWorkstation, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken),
 		Server: config.StoreServer{URL: "https://store.example.lab"}}}
 	s.Handler()
 	got := func() string { k, _ := s.h.storeToken(); return k }

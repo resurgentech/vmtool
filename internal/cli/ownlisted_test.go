@@ -53,7 +53,7 @@ func installOwnResolver(t *testing.T, strict bool, localErr error, remote func(h
 }
 
 func ownConfig(extraHosts string) string {
-	return "name: jetfire\ntoken_sha256: " + config.Hash(gateToken) + "\nhosts:\n" +
+	return "name: jetfire\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nhosts:\n" +
 		"  jetfire: { address: 127.0.0.1 }\n" + extraHosts
 }
 
@@ -99,7 +99,7 @@ func TestLocalImagesOwnListedOpensNothing(t *testing.T) {
 
 func TestLocalImagesNoLibvirtIsNotFound(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
-	cfg := "name: laptop\ntoken_sha256: " + config.Hash(gateToken) + "\nhosts:\n  hv1: { address: 127.0.0.1 }\n"
+	cfg := "name: laptop\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nhosts:\n  hv1: { address: 127.0.0.1 }\n"
 	o := installOwnResolver(t, false, errors.New("libvirt: no socket"), nil)
 	dir := writeWorkdir(t, cfg, "")
 	r := runGate(t, dir, nil, "networks")
@@ -132,7 +132,7 @@ func TestMetalNameCheckSkipped(t *testing.T) {
 		t.Fatalf("local libvirt opened %d times", n)
 	}
 
-	cfg := "name: laptop\ntoken_sha256: " + config.Hash(gateToken) + "\n"
+	cfg := "name: laptop\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\n"
 	o = installOwnResolver(t, false, errors.New("libvirt: no socket"), nil)
 	dir = writeWorkdir(t, cfg, "")
 	r = runGate(t, dir, nil, "networks")
@@ -150,7 +150,7 @@ func TestMetalNameCheckSkipped(t *testing.T) {
 // stderr note and keeps the exit status it would have had.
 func TestListWithNeitherLeavesOwnNameOut(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
-	cfg := "name: laptop\ntoken_sha256: " + config.Hash(gateToken) + "\nhosts:\n" +
+	cfg := "name: laptop\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nhosts:\n" +
 		"  hv1: { address: 127.0.0.1 }\n  hv2: { address: 127.0.0.1 }\n"
 	mgrs := map[string]listMgr{
 		"hv1": {vms: []vmtool.VMInfo{{Name: "web", State: vmtool.StateRunning}}},
@@ -187,7 +187,7 @@ func TestTunnelOwnListedUsesDaemon(t *testing.T) {
 		f := fakeTunnel(t, pool)
 		o := installOwnResolver(t, true, nil, nil)
 		t.Setenv(config.TokenEnv, gateToken)
-		cfg := "name: ws\ntoken_sha256: " + config.Hash(gateToken) + "\nhosts:\n  ws: { address: 127.0.0.1, port: " + strconv.Itoa(port) + " }\n"
+		cfg := "name: ws\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nhosts:\n  ws: { address: 127.0.0.1, port: " + strconv.Itoa(port) + " }\n"
 		dir := writeWorkdir(t, cfg, "")
 		stdinR, stdinW := io.Pipe()
 		out := &signalWriter{want: "ssh bytes", got: make(chan struct{})}

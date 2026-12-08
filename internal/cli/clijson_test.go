@@ -109,13 +109,13 @@ func init() {
 		t.Setenv(config.TokenEnv, gateToken)
 		t.Chdir(t.TempDir())
 		installListHosts(t, map[string]listMgr{"jetfire": {vms: []vmtool.VMInfo{{Name: "web", State: vmtool.StateRunning}}}})
-		return writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\n", ""), []string{"list"}
+		return writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", ""), []string{"list"}
 	}}
 	jsonCases["vmtool hosts"] = jsonCase{setup: func(t *testing.T) (string, []string) {
 		t.Setenv(config.TokenEnv, gateToken)
 		t.Chdir(t.TempDir())
 		installListHosts(t, map[string]listMgr{"jetfire": {}})
-		return writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\n", ""), []string{"hosts"}
+		return writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", ""), []string{"hosts"}
 	}}
 }
 
@@ -253,7 +253,7 @@ func TestJSONListShape(t *testing.T) {
 		t.Errorf("error row %v", row)
 	}
 	// Nothing to list is an empty list, not a missing key.
-	dir = writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir = writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	installListHosts(t, map[string]listMgr{"jetfire": {}})
 	_, o = runJSON(t, dir, "vmtool list", "list")
 	if v, ok := o["vms"].([]any); !ok || len(v) != 0 {

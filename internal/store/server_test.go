@@ -23,8 +23,8 @@ func testServer(t *testing.T) (*httptest.Server, *bytes.Buffer) {
 	c := &Config{
 		Listen: "127.0.0.1:8095",
 		Tokens: map[string]string{
-			"alice": tokenhash.Hash(tokA),
-			"bob":   tokenhash.Hash(tokB),
+			"alice": tokenhash.Hash512(tokA),
+			"bob":   tokenhash.Hash512(tokB),
 		},
 	}
 	s := NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{Blob: blob.NewMemory(), DB: openTestDB(t)})
@@ -195,7 +195,7 @@ func TestLogLine(t *testing.T) {
 			t.Errorf("line %d duration = %v", i, rec["duration"])
 		}
 	}
-	for _, leak := range []string{tokA, tokB, "PLACEHOLDER-query", "PLACEHOLDER-name", "PLACEHOLDER-wrong", "Bearer", tokenhash.Hash(tokA)} {
+	for _, leak := range []string{tokA, tokB, "PLACEHOLDER-query", "PLACEHOLDER-name", "PLACEHOLDER-wrong", "Bearer", tokenhash.Hash512(tokA)} {
 		if strings.Contains(logs.String(), leak) {
 			t.Errorf("log contains %q", leak)
 		}

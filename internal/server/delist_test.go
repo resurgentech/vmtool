@@ -98,7 +98,7 @@ func TestHypervisorMakesNoStoreCallOnNotFound(t *testing.T) {
 	}
 
 	t.Setenv(config.ServerTokenEnv, srvStoreTok)
-	cfg := &config.Config{Dir: t.TempDir(), Role: config.RoleHypervisor, TokenSHA256: config.Hash(testToken)}
+	cfg := &config.Config{Dir: t.TempDir(), Role: config.RoleHypervisor, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken)}
 	cfg.Server.URL = s.ts.URL
 	srv := &Server{Config: cfg}
 	_ = srv.Handler()

@@ -132,7 +132,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{blob: newTrackBlob(), db: openTestDB(t), logs: &lockedBuf{}, clock: &clock{t: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)}}
 	c := &Config{
 		Listen: "127.0.0.1:8095",
-		Tokens: map[string]string{"alice": tokenhash.Hash(tokA), "bob": tokenhash.Hash(tokB)},
+		Tokens: map[string]string{"alice": tokenhash.Hash512(tokA), "bob": tokenhash.Hash512(tokB)},
 	}
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.srv = NewServer(c, log, Deps{Blob: e.blob, DB: e.db, Now: e.clock.now})
@@ -631,7 +631,7 @@ func TestNothingSecretLeaks(t *testing.T) {
 		t.Fatalf("no request lines were captured: %q", logs)
 	}
 	for what, hay := range map[string]string{"log": logs, "responses": seen} {
-		for secret, label := range map[string]string{tk.Ticket: "ticket", tokA: "token", tokB: "token", ticketHash: "ticket hash", tokenhash.Hash(tokA): "token hash", "PLACEHOLDER-body-text": "body"} {
+		for secret, label := range map[string]string{tk.Ticket: "ticket", tokA: "token", tokB: "token", ticketHash: "ticket hash", tokenhash.Hash512(tokA): "token hash", "PLACEHOLDER-body-text": "body"} {
 			if strings.Contains(hay, secret) {
 				t.Errorf("%s contains the %s", what, label)
 			}

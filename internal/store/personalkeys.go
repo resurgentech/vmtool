@@ -63,17 +63,22 @@ func (s *Server) startKeys(ctx context.Context) error {
 	return nil
 }
 
-// takenLocally is the local-tokens-win rule: an entry whose name or hash is a
-// tokens.yaml caller's or a host's is skipped. Hashes compare in lowercase.
-// The config does not change while the store runs, so the answer is fixed.
+// takenLocally is the local-tokens-win rule: an entry whose name is a
+// tokens.yaml caller or a host, or whose SHA-512 is one of those stored
+// hashes, is skipped. Presenting those bytes still matches the local token
+// first (bearerAuth). The config does not change while the store runs, so
+// the answer is fixed.
 func (s *Server) takenLocally(e keylist.Entry) bool {
-	h := strings.ToLower(e.SHA256)
+	want := strings.ToLower(e.SHA512)
 	for _, m := range []map[string]string{s.cfg.Tokens, s.cfg.HostTokens} {
 		if _, ok := m[e.Name]; ok {
 			return true
 		}
-		for _, v := range m {
-			if strings.ToLower(v) == h {
+		if want == "" {
+			continue
+		}
+		for _, h := range m {
+			if strings.EqualFold(h, want) {
 				return true
 			}
 		}

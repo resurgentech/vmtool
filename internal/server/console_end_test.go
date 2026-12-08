@@ -142,7 +142,7 @@ func TestHTTPServerShutdownClosesConsoles(t *testing.T) {
 	dir := t.TempDir()
 	writeCert(t, dir)
 	s := &Server{Listen: "127.0.0.1:0", PlaybookDir: "playbooks", Config: &config.Config{
-		Dir: dir, TokenSHA256: config.Hash(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
+		Dir: dir, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
 	}}
 	srv, err := s.httpServer()
 	if err != nil {

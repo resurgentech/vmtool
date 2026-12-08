@@ -14,7 +14,7 @@ info:
     alone included, is 404 before auth. Without it the store serves at the
     root. Clients keep the base URL's path and append the paths below to it.
     Every operation except GET /version and GET /v1/key-request requires
-    `Authorization: Bearer <token>`; the store checks the token's SHA-256
+    `Authorization: Bearer <token>`; the store checks the token's SHA-512
     against the named hashes in tokens.yaml, then against host_tokens.yaml,
     then (when personal_keys.url is set) against the pulled key list, and
     answers 401 otherwise. A token that matches a host token is final: it is

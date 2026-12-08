@@ -150,7 +150,7 @@ func newSpanCLI(t *testing.T) *spanCLI {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	c := &store.Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash(tok)}}
+	c := &store.Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash512(tok)}}
 	var logs bytes.Buffer
 	ts := httptest.NewTLSServer(store.NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), store.Deps{Blob: blob.NewMemory(), DB: d}).Handler())
 	t.Cleanup(ts.Close)
@@ -161,7 +161,7 @@ func newSpanCLI(t *testing.T) *spanCLI {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Setenv(config.ServerTokenEnv, tok)
 	t.Chdir(t.TempDir())
-	cfg := "name: jetfire\ntoken_sha256: " + config.Hash(gateToken) + "\nserver:\n  url: " + ts.URL + "\n" +
+	cfg := "name: jetfire\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nserver:\n  url: " + ts.URL + "\n" +
 		"hosts:\n  veritech01: { address: 192.0.2.11, ssh_user: ubuntu }\n  veritech02: { address: 192.0.2.12, ssh_user: ubuntu }\n"
 	sp := &spanCLI{dir: writeWorkdir(t, cfg, ""), st: &spanState{nets: map[string]map[string]*vmtool.NetworkInfo{}, links: map[string]string{}}}
 

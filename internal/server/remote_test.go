@@ -298,7 +298,7 @@ func hypervisor(t *testing.T, fm app.Manager, token string) (*httptest.Server, *
 	t.Helper()
 	res := hosts.NewWith(peerHost, config.RoleHypervisor, nil, func() (app.Manager, func(), error) { return fm, func() {}, nil })
 	h := chain(&handlers{hosts: res, role: config.RoleHypervisor}, func(next http.Handler) http.Handler {
-		return requireBearer(config.Hash(token), publicRoutes(), next)
+		return requireBearer(config.Hash512(token), publicRoutes(), next)
 	})
 	log := &authLog{next: h}
 	srv := httptest.NewUnstartedServer(log)
@@ -541,7 +541,7 @@ func workstation(t *testing.T, hvURL string, pool *x509.CertPool, token string, 
 	h.hosts = res
 	h.role = config.RoleWorkstation
 	return chain(h, func(next http.Handler) http.Handler {
-		return requireBearer(config.Hash(token), publicRoutes(), next)
+		return requireBearer(config.Hash512(token), publicRoutes(), next)
 	})
 }
 

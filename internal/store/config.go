@@ -64,9 +64,9 @@ type Config struct {
 	// S3AccessKey and S3SecretKey come from the environment.
 	S3AccessKey string `yaml:"-"`
 	S3SecretKey string `yaml:"-"`
-	// Tokens maps a caller's name to the SHA-256 hex of its token.
+	// Tokens maps a caller's name to the SHA-512 hex of its token.
 	Tokens map[string]string `yaml:"-"`
-	// HostTokens maps a host's name to the SHA-256 hex of its token (may be
+	// HostTokens maps a host's name to the SHA-512 hex of its token (may be
 	// empty).
 	HostTokens map[string]string `yaml:"-"`
 }
@@ -179,7 +179,7 @@ func (c *Config) loadTokens() error {
 	var m map[string]string
 	if err := yaml.Unmarshal(b, &m); err != nil {
 		// The yaml error can quote a value; say only where it failed.
-		return fmt.Errorf("tokens file %s is not a {name: sha256-hex} map", c.TokensFile)
+		return fmt.Errorf("tokens file %s is not a {name: sha512-hex} map", c.TokensFile)
 	}
 	names := make([]string, 0, len(m))
 	for n := range m {
@@ -190,8 +190,8 @@ func (c *Config) loadTokens() error {
 		if !nameRE.MatchString(n) {
 			return fmt.Errorf("tokens file %s: caller name %q is not 1-64 of letters, digits, '.', '_', '-'", c.TokensFile, n)
 		}
-		if !tokenhash.Valid(m[n]) {
-			return fmt.Errorf("tokens file %s: the hash for %q must be 64 lowercase hex characters", c.TokensFile, n)
+		if !tokenhash.Valid512(m[n]) {
+			return fmt.Errorf("tokens file %s: the hash for %q must be 128 lowercase hex characters", c.TokensFile, n)
 		}
 	}
 	if len(m) == 0 {
@@ -201,7 +201,7 @@ func (c *Config) loadTokens() error {
 	return nil
 }
 
-// loadHostTokens reads host_tokens.yaml, a {host: sha256-hex} map. A missing
+// loadHostTokens reads host_tokens.yaml, a {host: sha512-hex} map. A missing
 // file means no host may report. A hash that is also a user token's, or that
 // two hosts share, is refused: a token must name one kind of caller and one
 // host. Errors name a file or a host, never a hash or a token.
@@ -218,7 +218,7 @@ func (c *Config) loadHostTokens() error {
 	}
 	var m map[string]string
 	if err := yaml.Unmarshal(b, &m); err != nil {
-		return fmt.Errorf("host tokens file %s is not a {host: sha256-hex} map", c.HostTokensFile)
+		return fmt.Errorf("host tokens file %s is not a {host: sha512-hex} map", c.HostTokensFile)
 	}
 	hosts := make([]string, 0, len(m))
 	for h := range m {
@@ -234,8 +234,8 @@ func (c *Config) loadHostTokens() error {
 		if !validHostName(h) {
 			return fmt.Errorf("host tokens file %s: host name %q is not a valid host name", c.HostTokensFile, h)
 		}
-		if !tokenhash.Valid(m[h]) {
-			return fmt.Errorf("host tokens file %s: the hash for %q must be 64 lowercase hex characters", c.HostTokensFile, h)
+		if !tokenhash.Valid512(m[h]) {
+			return fmt.Errorf("host tokens file %s: the hash for %q must be 128 lowercase hex characters", c.HostTokensFile, h)
 		}
 		if user[m[h]] {
 			return fmt.Errorf("host tokens file %s: the hash for %q is also in the tokens file; a host token must not be a user token", c.HostTokensFile, h)

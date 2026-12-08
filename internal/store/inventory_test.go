@@ -58,8 +58,8 @@ func newInvEnv(t *testing.T) *invEnv {
 	e := &invEnv{logs: &bytes.Buffer{}, db: openTestDB(t), clock: newInvClock()}
 	c := &Config{
 		Listen:     "127.0.0.1:8095",
-		Tokens:     map[string]string{"alice": tokenhash.Hash(tokA)},
-		HostTokens: map[string]string{"hv1": tokenhash.Hash(tokH), "hv2": tokenhash.Hash(tokH2)},
+		Tokens:     map[string]string{"alice": tokenhash.Hash512(tokA)},
+		HostTokens: map[string]string{"hv1": tokenhash.Hash512(tokH), "hv2": tokenhash.Hash512(tokH2)},
 	}
 	s := NewServer(c, slog.New(slog.NewJSONHandler(e.logs, nil)), Deps{Blob: blob.NewMemory(), DB: e.db, Now: e.clock.Now})
 	e.ts = httptest.NewServer(s.Handler())
@@ -136,7 +136,7 @@ func (e *invEnv) inventory(t *testing.T, query string) storeapi.Inventory {
 
 func (e *invEnv) noSecretsInLogs(t *testing.T) {
 	t.Helper()
-	for _, s := range []string{tokA, tokH, tokH2, tokenhash.Hash(tokH), tokenhash.Hash(tokH2)} {
+	for _, s := range []string{tokA, tokH, tokH2, tokenhash.Hash512(tokH), tokenhash.Hash512(tokH2)} {
 		if strings.Contains(e.logs.String(), s) {
 			t.Errorf("log carries %q", s)
 		}

@@ -40,7 +40,7 @@ func newKeyRig(t *testing.T, cfgExtra string) *keyRig {
 	r.tokenPath = filepath.Join(t.TempDir(), "keys", "token")
 	t.Setenv(config.TokenFileEnv, r.tokenPath)
 	t.Setenv("VMTOOL_KEY_REQUEST_URL", r.prov.RequestURL())
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\n"+cfgExtra, "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n"+cfgExtra, "")
 	terminal(t, false)
 	// The local service accepts the provider's key and nothing else.
 	old, oldDelay := localKeyCheck, keyRetryDelay
@@ -407,7 +407,7 @@ func TestKeyRequestCommand(t *testing.T) {
 	keyNoSecrets(t, r, c)
 	// The first request needed no config.yml. The stored key is checked with
 	// the local service, which needs one. The rig's check accepts the provider key.
-	if err := os.WriteFile(filepath.Join(r.dir, config.FileName), []byte("token_sha256: "+config.Hash(gateToken)+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(r.dir, config.FileName), []byte("token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c = runContract(t, r.dir, "vmtool key request", "key", "request")
@@ -599,7 +599,7 @@ func TestKeyCheckRows(t *testing.T) {
 	lu, _ := url.Parse(local.URL)
 	cfg := "listen: " + lu.Host + "\ntls_cert: " + certPath + "\nhosts:\n" + hostLine("hv1", hv1) + hostLine("hv2", hv2) + hostLine("hv3", hv3) + hostLine("hv4", dead) +
 		"server:\n  url: " + store.URL + "\n"
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\n"+cfg, "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n"+cfg, "")
 	oldR, oldO := keyProbeRoots, storeClientOptions
 	keyProbeRoots = pool
 	storeClientOptions = []storeclient.Option{storeclient.WithRootCAs(pool)}
@@ -673,7 +673,7 @@ func TestKeyCheckAllAcceptedExitsZero(t *testing.T) {
 	certPath := filepath.Join(t.TempDir(), "local.pem")
 	_ = os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: local.Certificate().Raw}), 0o600)
 	lu, _ := url.Parse(local.URL)
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+lu.Host+"\ntls_cert: "+certPath+"\n", "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+lu.Host+"\ntls_cert: "+certPath+"\n", "")
 	oldR := keyProbeRoots
 	keyProbeRoots = pool
 	t.Cleanup(func() { keyProbeRoots = oldR })
@@ -706,7 +706,7 @@ func TestKeyCheckUnreachableDoesNotFail(t *testing.T) {
 	du, _ := url.Parse(dead.URL)
 	dh, dp, _ := net.SplitHostPort(du.Host)
 	lu, _ := url.Parse(local.URL)
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+lu.Host+"\ntls_cert: "+certPath+
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+lu.Host+"\ntls_cert: "+certPath+
 		"\nhosts:\n  hv9: { address: "+dh+", ssh_user: u, port: "+dp+" }\n", "")
 	oldR := keyProbeRoots
 	keyProbeRoots = pool
@@ -718,7 +718,7 @@ func TestKeyCheckUnreachableDoesNotFail(t *testing.T) {
 		t.Fatalf("one unreachable host: exit %d out %q err %q", c.code, c.out, c.errOut)
 	}
 	// Nothing reachable: the local service is down too.
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+du.Host+"\ntls_cert: "+certPath+"\n", "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+du.Host+"\ntls_cert: "+certPath+"\n", "")
 	c = runContract(t, r.dir, "vmtool key check", "--json", "key", "check")
 	if c.code != 1 || !strings.Contains(c.out, `"ok": false`) {
 		t.Fatalf("nothing reachable: exit %d out %q", c.code, c.out)
@@ -753,7 +753,7 @@ func TestStoreKeyOrderDotEnvWinsOverFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	tf := filepath.Join(t.TempDir(), "token")
 	t.Setenv(config.TokenFileEnv, tf)
-	body := "name: ws\ntoken_sha256: " + config.Hash(gateToken) + "\n" + s.cfg()
+	body := "name: ws\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\n" + s.cfg()
 
 	writeKeyFileT(t, tf, "not-the-store-key\n", 0o600)
 	dir := writeWorkdir(t, body, "VMTOOL_SERVER_TOKEN="+storeTok+"\n")

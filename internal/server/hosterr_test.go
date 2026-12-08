@@ -97,7 +97,7 @@ func hostDownWorkstation(t *testing.T, url string, pool *x509.CertPool) http.Han
 	})
 	h := &handlers{hosts: res, role: config.RoleWorkstation, tunnelExe: stubTunnelExe}
 	return chain(h, func(next http.Handler) http.Handler {
-		return requireBearer(config.Hash(testToken), publicRoutes(), next)
+		return requireBearer(config.Hash512(testToken), publicRoutes(), next)
 	})
 }
 

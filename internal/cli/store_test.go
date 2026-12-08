@@ -271,7 +271,7 @@ func storeWorkdir(t *testing.T, s *cliStore, token string) string {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Setenv(config.ServerTokenEnv, token)
 	t.Chdir(t.TempDir())
-	return writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n"+s.cfg(), "")
+	return writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n"+s.cfg(), "")
 }
 
 // The commands that use credentials or base images decide the mode at their
@@ -360,7 +360,7 @@ func TestStoreTokenFromDotEnv(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Setenv(config.ServerTokenEnv, "")
 	t.Chdir(t.TempDir())
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n"+s.cfg(), "VMTOOL_SERVER_TOKEN="+storeTok+"\n")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n"+s.cfg(), "VMTOOL_SERVER_TOKEN="+storeTok+"\n")
 	r := runGate(t, dir, map[string]bool{"vmtool metal list": true}, "metal", "list")
 	if r.err != nil || r.errOut != "" || s.whoami.Load() != 1 {
 		t.Fatalf("err %v stderr %q whoami %d", r.err, r.errOut, s.whoami.Load())
@@ -373,7 +373,7 @@ func TestNoServerConfigured(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Setenv(config.ServerTokenEnv, storeTok)
 	t.Chdir(t.TempDir())
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	r := runGate(t, dir, map[string]bool{"vmtool metal list": true}, "metal", "list")
 	if r.err != nil || r.errOut != "" {
 		t.Fatalf("err %v stderr %q", r.err, r.errOut)

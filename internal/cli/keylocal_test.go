@@ -81,7 +81,7 @@ func TestGateKeyNotSentOffMachine(t *testing.T) {
 			realCheck(t)
 			thisMachine(t) // nothing but loopback
 			key := r.prov.Key()
-			r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: 192.0.2.10:9473\n", "")
+			r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: 192.0.2.10:9473\n", "")
 			if from == "file" {
 				r.putKey(t, key, 0o600)
 			} else {
@@ -137,7 +137,7 @@ func TestGateKeyListenerNeverReached(t *testing.T) {
 	old := allowKeyCheckIP
 	allowKeyCheckIP = func(net.IP) bool { return false }
 	t.Cleanup(func() { allowKeyCheckIP = old })
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+ln.Addr().String()+"\n", "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+ln.Addr().String()+"\n", "")
 	r.putKey(t, key, 0o600)
 	c := r.tripwire(t, "list")
 	if len(c.ran) != 0 || c.err == nil || !strings.Contains(c.err.Error(), "not an address of this machine") {
@@ -157,7 +157,7 @@ func TestGateEnvKeyChecked(t *testing.T) {
 	realCheck(t)
 	key := r.prov.Key()
 	listen, cert, reqs := localSvc(t, key)
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+listen+"\ntls_cert: "+cert+"\n", "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+listen+"\ntls_cert: "+cert+"\n", "")
 
 	t.Setenv(config.TokenEnv, key)
 	c := r.tripwire(t, "list")
@@ -171,7 +171,7 @@ func TestGateEnvKeyChecked(t *testing.T) {
 	if len(c.ran) != 0 || !isGateErr(c.err) || c.code != 1 {
 		t.Fatalf("unlisted: err %v ran %v", c.err, c.ran)
 	}
-	for _, w := range []string{"VMTOOL_TOKEN does not match token_sha256", "local service did not accept it", "just token-fetch"} {
+	for _, w := range []string{"VMTOOL_TOKEN does not match token_sha512", "local service did not accept it", "just token-fetch"} {
 		if !strings.Contains(c.err.Error(), w) {
 			t.Errorf("message lacks %q: %v", w, c.err)
 		}
@@ -195,13 +195,13 @@ func TestGateEnvKeyServiceDown(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+addr+"\n", "")
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+addr+"\n", "")
 	t.Setenv(config.TokenEnv, r.prov.Key())
 	c := r.tripwire(t, "list")
 	if len(c.ran) != 0 || !isGateErr(c.err) {
 		t.Fatalf("err %v ran %v", c.err, c.ran)
 	}
-	for _, w := range []string{"VMTOOL_TOKEN does not match token_sha256", "vmtool.service is not answering at " + addr, "personal key", "systemctl start vmtool"} {
+	for _, w := range []string{"VMTOOL_TOKEN does not match token_sha512", "vmtool.service is not answering at " + addr, "personal key", "systemctl start vmtool"} {
 		if !strings.Contains(c.err.Error(), w) {
 			t.Errorf("message lacks %q: %v", w, c.err)
 		}
@@ -243,7 +243,7 @@ func TestConfigWriteRefusesTokenFileKey(t *testing.T) {
 				if err == nil {
 					t.Fatal("config write accepted the token file's key")
 				}
-				for _, w := range []string{"personal key", "token file", "token_sha256", "--token-stdin"} {
+				for _, w := range []string{"personal key", "token file", "token_sha512", "--token-stdin"} {
 					if !strings.Contains(err.Error(), w) {
 						t.Errorf("message lacks %q: %v", w, err)
 					}
@@ -331,7 +331,7 @@ func TestKeyCheckHostProbesNotLimitedToThisMachine(t *testing.T) {
 	lu, _ := url.Parse(local.URL)
 	hu, _ := url.Parse(hv1.URL)
 	hh, hp, _ := net.SplitHostPort(hu.Host)
-	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\nlisten: "+lu.Host+"\ntls_cert: "+certPath+
+	r.dir = writeWorkdir(t, "token_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nlisten: "+lu.Host+"\ntls_cert: "+certPath+
 		"\nhosts:\n  hv1: { address: "+hh+", ssh_user: u, port: "+hp+" }\n", "")
 	oldR, oldAllow := keyProbeRoots, allowKeyCheckIP
 	keyProbeRoots = pool

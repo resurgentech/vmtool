@@ -75,7 +75,7 @@ func newConsoleFix(t *testing.T, body string, mutate ...func(*handlers)) *consol
 	for _, m := range mutate {
 		m(f.h)
 	}
-	hash := config.Hash(testToken)
+	hash := config.Hash512(testToken)
 	f.srv = httptest.NewUnstartedServer(chain(f.h, func(next http.Handler) http.Handler {
 		return requireBearer(hash, publicRoutes(), next)
 	}))

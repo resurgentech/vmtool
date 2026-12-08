@@ -110,7 +110,7 @@ func runTunnel(t *testing.T, dir string, stdin io.Reader, stdout io.Writer, args
 func tunnelWorkdir(t *testing.T, port int) string {
 	t.Helper()
 	t.Setenv(config.TokenEnv, gateToken)
-	cfg := "name: ws\ntoken_sha256: " + config.Hash(gateToken) + "\n"
+	cfg := "name: ws\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\n"
 	if port != 0 {
 		cfg += fmt.Sprintf("hosts:\n  hv1: { address: 127.0.0.1, port: %d }\n", port)
 	}

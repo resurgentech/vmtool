@@ -111,7 +111,7 @@ func newTunnelFixture(t *testing.T, http2 bool) *tunnelFixture {
 			return d.DialContext(ctx, "tcp", f.echo.ln.Addr().String())
 		},
 	}
-	hash := config.Hash(testToken)
+	hash := config.Hash512(testToken)
 	f.srv = httptest.NewUnstartedServer(chain(h, func(next http.Handler) http.Handler {
 		return requireBearer(hash, publicRoutes(), next)
 	}))
@@ -508,7 +508,7 @@ func TestServeNegotiatesHTTP1(t *testing.T) {
 	dir := t.TempDir()
 	_, _, pool := writeCert(t, dir)
 	s := &Server{Listen: "127.0.0.1:0", PlaybookDir: "playbooks", Config: &config.Config{
-		Dir: dir, TokenSHA256: config.Hash(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
+		Dir: dir, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
 	}}
 	srv, err := s.httpServer()
 	if err != nil {

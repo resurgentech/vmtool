@@ -51,8 +51,8 @@ func prefixServer(t *testing.T) (*httptest.Server, *bytes.Buffer) {
 	c := &Config{
 		Listen:     "127.0.0.1:8095",
 		PathPrefix: testPrefix,
-		Tokens:     map[string]string{"alice": tokenhash.Hash(tokA)},
-		HostTokens: map[string]string{"hv1": tokenhash.Hash(tokH)},
+		Tokens:     map[string]string{"alice": tokenhash.Hash512(tokA)},
+		HostTokens: map[string]string{"hv1": tokenhash.Hash512(tokH)},
 	}
 	s := NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{Blob: blob.NewMemory(), DB: openTestDB(t)})
 	ts := httptest.NewServer(s.Handler())
@@ -155,7 +155,7 @@ func TestPrefixTicketOneUse(t *testing.T) {
 	c := &Config{
 		Listen:     "127.0.0.1:8095",
 		PathPrefix: testPrefix,
-		Tokens:     map[string]string{"alice": tokenhash.Hash(tokA)},
+		Tokens:     map[string]string{"alice": tokenhash.Hash512(tokA)},
 	}
 	e.srv = NewServer(c, slog.New(slog.NewTextHandler(e.logs, nil)), Deps{Blob: e.blob, DB: e.db, Now: e.clock.now})
 	e.ts = httptest.NewServer(e.srv.Handler())

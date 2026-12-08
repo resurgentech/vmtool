@@ -17,7 +17,7 @@ import (
 
 // homeConfig lists hv1 (holds VMs) and home1 (vms: false, a network home).
 func homeConfig() string {
-	return "name: jetfire\ntoken_sha256: " + config.Hash(gateToken) + "\nhosts:\n" +
+	return "name: jetfire\ntoken_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nhosts:\n" +
 		"  hv1: { address: 192.0.2.11, ssh_user: ubuntu }\n" +
 		"  home1: { address: 192.0.2.13, ssh_user: ubuntu, vms: false }\n"
 }

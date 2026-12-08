@@ -2,8 +2,10 @@
 //
 // config.yml sits in vmtool's working directory next to .machines/. The token
 // (VMTOOL_TOKEN) comes from the environment, else from .env in that directory.
-// Only the SHA-256 of the token is stored (token_sha256). No error returned by
-// this package contains the token.
+// Bearer auth stores the SHA-512 of the token (token_sha512). config write
+// also stores its SHA-256 (token_sha256). A pulled key list skips an
+// entry that is that same token. No error returned by this package contains
+// the token.
 package config
 
 import (
@@ -58,8 +60,8 @@ var (
 	// ErrNoServerToken means neither VMTOOL_SERVER_TOKEN nor .env supplied
 	// the store token.
 	ErrNoServerToken = errors.New("no VMTOOL_SERVER_TOKEN in environment or .env")
-	// ErrTokenMismatch means the token does not match token_sha256.
-	ErrTokenMismatch = errors.New("token does not match token_sha256 in config.yml")
+	// ErrTokenMismatch means the token does not match token_sha512.
+	ErrTokenMismatch = errors.New("token does not match token_sha512 in config.yml")
 )
 
 var poolRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -69,10 +71,17 @@ var hostnameFn = os.Hostname
 
 // Config is the parsed config.yml.
 type Config struct {
-	Name        string          `yaml:"name"`
-	Role        string          `yaml:"role"`
-	Listen      string          `yaml:"listen"`
-	TokenSHA256 string          `yaml:"token_sha256"`
+	Name   string `yaml:"name"`
+	Role   string `yaml:"role"`
+	Listen string `yaml:"listen"`
+	// TokenSHA256 is the SHA-256 of the operator token. config write still
+	// sets it. Bearer auth does not use it.
+	TokenSHA256 string `yaml:"token_sha256"`
+	// TokenSHA512 is the SHA-512 of the same operator token. Bearer auth
+	// compares against it, and the pulled key list skips an entry with this
+	// hash. Empty means the operator token does not authenticate and that
+	// skip does not run.
+	TokenSHA512 string          `yaml:"token_sha512"`
 	TLSCert     string          `yaml:"tls_cert"`
 	TLSKey      string          `yaml:"tls_key"`
 	Hosts       map[string]Host `yaml:"hosts"`
@@ -333,6 +342,9 @@ func (c *Config) finish() error {
 	if c.TokenSHA256 != "" && !tokenhash.Valid(c.TokenSHA256) {
 		return errors.New("token_sha256 must be 64 lowercase hex characters")
 	}
+	if c.TokenSHA512 != "" && !tokenhash.Valid512(c.TokenSHA512) {
+		return errors.New("token_sha512 must be 128 lowercase hex characters")
+	}
 	if c.DefaultPool != "" && !poolRE.MatchString(c.DefaultPool) {
 		return errors.New("default_pool must be a plain pool name (letters, digits, '.', '_', '-'; not starting with a punctuation mark)")
 	}
@@ -407,12 +419,15 @@ func (c *Config) notAMachine(name string) error {
 // libvirt-free tokenhash package; this is the same function.
 func Hash(token string) string { return tokenhash.Hash(token) }
 
+// Hash512 returns the lowercase hex SHA-512 of token.
+func Hash512(token string) string { return tokenhash.Hash512(token) }
+
 // Check reports whether token hashes to hashHex, in constant time.
 func Check(token, hashHex string) bool { return tokenhash.Check(token, hashHex) }
 
 // Verify loads the token and config from dir and checks one against the
 // other. It returns ErrNoToken, ErrTokenMismatch, or a Load error (including
-// ErrNotFound). A config with no token_sha256 never matches.
+// ErrNotFound). A config with no token_sha512 never matches.
 func Verify(dir string) error {
 	tok, err := Token(dir)
 	if err != nil {
@@ -422,7 +437,7 @@ func Verify(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !Check(tok, c.TokenSHA256) {
+	if !Check(tok, c.TokenSHA512) {
 		return ErrTokenMismatch
 	}
 	return nil
@@ -497,9 +512,9 @@ type WriteOptions struct {
 }
 
 // Write creates or updates dir/config.yml: it applies opts, sets
-// token_sha256 to Hash(token), and keeps everything else (hosts, unknown
-// keys). The result is validated before it replaces the file, which is
-// written atomically with mode 0600.
+// token_sha256 to Hash(token) and token_sha512 to Hash512(token), and keeps
+// everything else (hosts, unknown keys). The result is validated before it
+// replaces the file, which is written atomically with mode 0600.
 func Write(dir, token string, opts WriteOptions) error {
 	if token == "" {
 		return ErrNoToken
@@ -518,6 +533,7 @@ func Write(dir, token string, opts WriteOptions) error {
 			{"tls_cert", opts.TLSCert}, {"tls_key", opts.TLSKey}, {"store_url", opts.StoreURL},
 			{"store_token_file", opts.StoreTokenFile},
 			{"token_sha256", Hash(token)},
+			{"token_sha512", Hash512(token)},
 		} {
 			if kv.v != "" {
 				setKey(root, kv.k, kv.v)

@@ -113,7 +113,7 @@ func runTunnelChild(t *testing.T, bearer string) (stdout, stderr string) {
 	t.Cleanup(ts.Close)
 
 	cfg := "name: hv1\nrole: hypervisor\nlisten: " + strings.TrimPrefix(ts.URL, "https://") +
-		"\ntls_cert: " + certPath + "\ntoken_sha256: " + config.Hash(testToken) + "\n"
+		"\ntls_cert: " + certPath + "\ntoken_sha256: " + config.Hash(testToken) + "\ntoken_sha512: " + config.Hash512(testToken) + "\n"
 	if err := os.WriteFile(filepath.Join(work, config.FileName), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func runTunnelChild(t *testing.T, bearer string) (stdout, stderr string) {
 // fails only on the unknown host.
 func TestTunnelChildWithPulledKeyPassesGate(t *testing.T) {
 	_, se := runTunnelChild(t, listedKey)
-	if strings.Contains(se, "does not match token_sha256") || strings.Contains(se, "not answering") {
+	if strings.Contains(se, "does not match token_sha512") || strings.Contains(se, "not answering") {
 		t.Fatalf("the child's gate refused a pulled key: %s", se)
 	}
 	if !strings.Contains(strings.ToLower(se), "unknown host") {
@@ -180,7 +180,7 @@ func TestTunnelChildWithPulledKeyPassesGate(t *testing.T) {
 // A key that is not in the list is still refused by the child's gate.
 func TestTunnelChildWithUnlistedKeyRefused(t *testing.T) {
 	_, se := runTunnelChild(t, otherKey)
-	if !strings.Contains(se, "does not match token_sha256") {
+	if !strings.Contains(se, "does not match token_sha512") {
 		t.Fatalf("an unlisted key must be refused by the gate: %s", se)
 	}
 	if strings.Contains(strings.ToLower(se), "unknown host") {

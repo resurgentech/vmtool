@@ -73,7 +73,7 @@ func backupFixture(t *testing.T) (cfgPath, dataDir string, d *db.DB) {
 			t.Fatal(err)
 		}
 	}
-	must(os.WriteFile(tp, []byte("alice: "+tokenhash.Hash("PLACEHOLDER-not-a-secret-1")+"\n"), 0o600))
+	must(os.WriteFile(tp, []byte("alice: "+tokenhash.Hash512("PLACEHOLDER-not-a-secret-1")+"\n"), 0o600))
 	must(os.WriteFile(kp, bytes.Repeat([]byte{1}, 32), 0o600))
 	cfgPath = filepath.Join(dir, "config.yaml")
 	must(os.WriteFile(cfgPath, []byte("tokens_file: "+tp+"\nkey_file: "+kp+"\ndata_dir: "+dataDir+

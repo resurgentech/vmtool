@@ -40,7 +40,7 @@ func (f *fixture) write(t *testing.T) string {
 	t.Helper()
 	tokens := f.tokens
 	if tokens == "" {
-		tokens = "alice: " + tokenhash.Hash(tokA) + "\nbob: " + tokenhash.Hash(tokB) + "\n"
+		tokens = "alice: " + tokenhash.Hash512(tokA) + "\nbob: " + tokenhash.Hash512(tokB) + "\n"
 	}
 	tp := filepath.Join(f.dir, "tokens.yaml")
 	kp := filepath.Join(f.dir, "enc.key")
@@ -94,7 +94,7 @@ func mustRefuse(t *testing.T, f *fixture, want string) {
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error %q does not contain %q", err, want)
 	}
-	for _, secret := range []string{tokA, tokB, tokH, tokenhash.Hash(tokA), tokenhash.Hash(tokH)} {
+	for _, secret := range []string{tokA, tokB, tokH, tokenhash.Hash512(tokA), tokenhash.Hash512(tokH)} {
 		if strings.Contains(err.Error(), secret) {
 			t.Fatalf("error leaks a token or hash: %q", err)
 		}
@@ -116,7 +116,7 @@ func TestLoadDefaultsAndTokens(t *testing.T) {
 	if c.S3AccessKey != "PLACEHOLDER-ak" || c.S3SecretKey != "PLACEHOLDER-sk" {
 		t.Errorf("S3 keys not read from the environment")
 	}
-	if len(c.Tokens) != 2 || c.Tokens["alice"] != tokenhash.Hash(tokA) {
+	if len(c.Tokens) != 2 || c.Tokens["alice"] != tokenhash.Hash512(tokA) {
 		t.Errorf("Tokens = %v", c.Tokens)
 	}
 }
@@ -130,16 +130,16 @@ func TestDefaultPaths(t *testing.T) {
 }
 
 func TestLoadRefusals(t *testing.T) {
-	good := tokenhash.Hash(tokA)
+	good := tokenhash.Hash512(tokA)
 	cases := []struct {
 		name  string
 		tweak func(*fixture)
 		want  string
 	}{
 		{"empty token file", func(f *fixture) { f.tokens = "{}\n" }, "no token"},
-		{"non-hex hash", func(f *fixture) { f.tokens = "alice: not-hex\n" }, "64 lowercase hex"},
-		{"uppercase hash", func(f *fixture) { f.tokens = "alice: " + strings.ToUpper(good) + "\n" }, "64 lowercase hex"},
-		{"short hash", func(f *fixture) { f.tokens = "alice: " + good[:63] + "\n" }, "64 lowercase hex"},
+		{"non-hex hash", func(f *fixture) { f.tokens = "alice: not-hex\n" }, "128 lowercase hex"},
+		{"uppercase hash", func(f *fixture) { f.tokens = "alice: " + strings.ToUpper(good) + "\n" }, "128 lowercase hex"},
+		{"short hash", func(f *fixture) { f.tokens = "alice: " + good[:63] + "\n" }, "128 lowercase hex"},
 		{"bad caller name", func(f *fixture) { f.tokens = "\"a b\\nc\": " + good + "\n" }, "name"},
 		{"token file group-readable", func(f *fixture) { f.tokenM = 0o640 }, "tokens"},
 		{"token file world-readable", func(f *fixture) { f.tokenM = 0o604 }, "tokens"},

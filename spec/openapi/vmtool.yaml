@@ -9,10 +9,10 @@ info:
     .machines/<name>/machine.yml, not libvirt domains. CLI `vmtool ssh` and
     TUI `t` exec ssh locally. Default bind is 127.0.0.1:9473. The server
     serves HTTPS only, loopback included, and refuses to start without
-    token_sha256, tls_cert and tls_key in config.yml. Every operation except
+    token_sha512, tls_cert and tls_key in config.yml. Every operation except
     the docs routes (/, /openapi.yaml, /openapi.json), GET /version and GET
     /v1/key-request requires `Authorization: Bearer <token>`; the server checks the token's
-    SHA-256 against token_sha256 in config.yml, then (when personal_keys.url is
+    SHA-512 against token_sha512 in config.yml, then (when personal_keys.url is
     set) against the pulled key list, and answers 401 otherwise.
     Paths are versioned (/v1/...) and VM, network, bridge, image and pool
     routes are scoped to a host (/v1/hosts/{host}/...). GET /version is
@@ -116,7 +116,7 @@ paths:
         the last error (cut to 200 characters; never a key, a hash or the pull
         token) and whether the cache file is failing. It never holds a hash, a
         key name or the list's URL. `local_token` counts the requests the local
-        token (token_sha256) authenticated since the process started and says
+        token (token_sha512) authenticated since the process started and says
         when the last one was, so an operator can see whether anything still
         uses it. The route is served on both roles. Added in API 2.11.0.
       responses:
@@ -2127,8 +2127,8 @@ components:
       type: http
       scheme: bearer
       description: >
-        The shared VMTOOL_TOKEN. The server stores only its SHA-256
-        (token_sha256 in config.yml) and compares in constant time.
+        The shared VMTOOL_TOKEN. The server stores only its SHA-512
+        (token_sha512 in config.yml) and compares in constant time.
   parameters:
     VMName:
       name: name
@@ -2714,7 +2714,7 @@ components:
       type: object
       required: [count]
       properties:
-        count: { type: integer, minimum: 0, description: "requests authenticated by token_sha256 since the process started" }
+        count: { type: integer, minimum: 0, description: "requests authenticated by token_sha512 since the process started" }
         last_used: { type: string, format: date-time, description: "time of the last such request; absent when there has been none" }
     HostInfo:
       type: object

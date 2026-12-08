@@ -27,7 +27,7 @@ type Server struct {
 	Listen      string
 	PlaybookDir string
 	// Config is the loaded config.yml. Every non-public request needs the
-	// bearer token whose SHA-256 is Config.TokenSHA256. A nil Config or an
+	// bearer token whose SHA-512 is Config.TokenSHA512. A nil Config or an
 	// empty hash authenticates nothing, and ListenAndServe refuses both.
 	Config *config.Config
 	// StoreOptions are extra options for the store client the service builds
@@ -97,14 +97,14 @@ func (s *Server) Handler() http.Handler {
 	}
 	if err := s.initKeys(); err != nil {
 		// httpServer refuses to start on this; a bare Handler serves with
-		// token_sha256 alone.
+		// token_sha512 alone.
 		slog.Error(err.Error())
 	}
 	h.keys, h.local = s.keys, s.local
 	s.h = h
 	var hash string
 	if s.Config != nil {
-		hash = s.Config.TokenSHA256
+		hash = s.Config.TokenSHA512
 	}
 	public := publicRoutes()
 	return chain(h, func(next http.Handler) http.Handler {
@@ -184,15 +184,15 @@ func (s *Server) addr() string {
 
 // httpServer validates the configuration and returns the server to run. It
 // never binds. Whatever the listen address, loopback included, config.yml
-// must carry token_sha256, tls_cert and tls_key: vmtool serves HTTPS with
+// must carry token_sha512, tls_cert and tls_key: vmtool serves HTTPS with
 // bearer auth or not at all.
 func (s *Server) httpServer() (*http.Server, error) {
 	c := s.Config
 	if c == nil {
-		return nil, fmt.Errorf("no config.yml: vmtool server needs token_sha256, tls_cert and tls_key; run 'just install'")
+		return nil, fmt.Errorf("no config.yml: vmtool server needs token_sha512, tls_cert and tls_key; run 'just install'")
 	}
-	if c.TokenSHA256 == "" {
-		return nil, fmt.Errorf("config.yml has no token_sha256, so no request could authenticate; run 'just install'")
+	if c.TokenSHA512 == "" {
+		return nil, fmt.Errorf("config.yml has no token_sha512, so no request could authenticate; run 'just install'")
 	}
 	switch {
 	case c.TLSCert == "" && c.TLSKey == "":

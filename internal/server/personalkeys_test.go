@@ -37,7 +37,7 @@ var bothRoles = []string{config.RoleWorkstation, config.RoleHypervisor}
 func listServer(t *testing.T, role string, l *keyclienttest.List, edit ...func(*config.Config)) *Server {
 	t.Helper()
 	c := &config.Config{
-		Dir: t.TempDir(), Name: "hv1", Role: role, TokenSHA256: config.Hash(testToken),
+		Dir: t.TempDir(), Name: "hv1", Role: role, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken),
 		PersonalKeys: config.PersonalKeys{
 			URL: l.URL(), CacheFile: "keys.cache",
 			Refresh: time.Hour, RefreshOnMiss: 10 * time.Millisecond,
@@ -251,7 +251,7 @@ func TestProviderDownNoCache(t *testing.T) {
 	}
 }
 
-// An entry that carries token_sha256's hash is skipped (the local token wins),
+// An entry that carries token_sha512's hash is skipped (the local token wins),
 // and so is an entry with another role.
 func TestEntryWithLocalHashSkipped(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -267,7 +267,7 @@ func TestEntryWithLocalHashSkipped(t *testing.T) {
 		t.Fatalf("live entries %d, want 1 (alice)", n)
 	}
 	if _, _, ok := s.keys.Lookup(testToken); ok {
-		t.Error("the entry with token_sha256's hash is live")
+		t.Error("the entry with token_sha512's hash is live")
 	}
 	// The local token is still the local token: it is counted as such.
 	if c := serve1(h, "GET", "/v1/metal", testToken).Code; c == 401 {
@@ -276,6 +276,32 @@ func TestEntryWithLocalHashSkipped(t *testing.T) {
 	check401(t, serve1(h, "GET", "/v1/metal", listedKey2), "role read-only", listedKey2)
 	if st := statusOf(t, h, listedKey); st.LocalToken.Count != 1 {
 		t.Errorf("local token count %d, want 1", st.LocalToken.Count)
+	}
+}
+
+// A config with no token_sha512 does not authenticate the operator token as
+// the local token, and cannot skip a listed copy of it. The entry stays.
+// Presenting those bytes authenticates as that listed key.
+func TestLocalHashNotSkippedWithoutSHA512(t *testing.T) {
+	t.Chdir(t.TempDir())
+	l := keyclienttest.NewList(t)
+	l.Add("operator", "full", testToken)
+	l.Add("alice", "full", listedKey)
+	s := listServer(t, config.RoleWorkstation, l, func(c *config.Config) { c.TokenSHA512 = "" })
+	h := s.Handler()
+	start(t, s)
+	waitOrigin(t, s, keylist.OriginProvider)
+	if n := s.keys.Len(); n != 2 {
+		t.Fatalf("live entries %d, want 2", n)
+	}
+	if _, _, ok := s.keys.Lookup(testToken); !ok {
+		t.Error("the operator entry was skipped without token_sha512")
+	}
+	if c := serve1(h, "GET", "/v1/metal", testToken).Code; c == 401 {
+		t.Errorf("listed operator key refused: %d", c)
+	}
+	if st := statusOf(t, h, listedKey); st.LocalToken.Count != 0 {
+		t.Errorf("local token count %d, want 0", st.LocalToken.Count)
 	}
 }
 
@@ -507,14 +533,14 @@ func TestPulledKeyForwardedUnchanged(t *testing.T) {
 }
 
 // workstationWithKeys is remote_test.go's workstation with s's authentication
-// (token_sha256 and the pulled list) in front of the chain.
+// (token_sha512 and the pulled list) in front of the chain.
 func workstationWithKeys(t *testing.T, s *Server, hvURL string, pool *x509.CertPool, h *handlers) http.Handler {
 	t.Helper()
 	workstation(t, hvURL, pool, "unused-"+testToken, h) // wires h to the peer; its own auth chain is replaced below
 	if err := s.initKeys(); err != nil {
 		t.Fatal(err)
 	}
-	a := &authenticator{hash: s.Config.TokenSHA256, keys: s.keys, local: s.local}
+	a := &authenticator{hash: s.Config.TokenSHA512, keys: s.keys, local: s.local}
 	return chain(h, func(next http.Handler) http.Handler { return requireAuth(a, publicRoutes(), next) })
 }
 
@@ -555,6 +581,7 @@ func checkPulledKeysNeverLogged(t *testing.T) {
 	for _, secret := range []string{
 		testToken, wrongToken, listedKey, listedKey2, otherKey, pullToken,
 		config.Hash(testToken), config.Hash(listedKey), config.Hash(listedKey2), config.Hash(otherKey),
+		config.Hash512(testToken), config.Hash512(listedKey), config.Hash512(listedKey2), config.Hash512(otherKey),
 		"Authorization", "Bearer",
 	} {
 		if strings.Contains(out, secret) {
@@ -563,7 +590,7 @@ func checkPulledKeysNeverLogged(t *testing.T) {
 	}
 	// The status route's last_error is as clean.
 	rec := serve1(h, "GET", "/v1/personal-keys", testToken)
-	for _, secret := range []string{pullToken, config.Hash(listedKey), listedKey} {
+	for _, secret := range []string{pullToken, config.Hash(listedKey), config.Hash512(listedKey), listedKey} {
 		if strings.Contains(rec.Body.String(), secret) {
 			t.Errorf("status body contains %q: %s", secret, rec.Body)
 		}
@@ -583,7 +610,7 @@ func TestListStartedBeforeBind(t *testing.T) {
 	defer taken.Close()
 	l := keyclienttest.NewList(t)
 	s := &Server{Listen: taken.Addr().String(), PlaybookDir: "playbooks", Config: &config.Config{
-		Dir: dir, Name: "hv1", Role: config.RoleWorkstation, TokenSHA256: config.Hash(testToken),
+		Dir: dir, Name: "hv1", Role: config.RoleWorkstation, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken),
 		TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
 		PersonalKeys: config.PersonalKeys{URL: l.URL(), CacheFile: "keys.cache", Refresh: time.Hour},
 	}}
@@ -602,7 +629,7 @@ func TestListBuildErrorStopsStart(t *testing.T) {
 	dir := t.TempDir()
 	writeCert(t, dir)
 	s := &Server{Config: &config.Config{
-		Dir: dir, TokenSHA256: config.Hash(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
+		Dir: dir, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
 		PersonalKeys: config.PersonalKeys{URL: "http://keys.example.lab/keys/v1/lists/vmtool", CacheFile: "keys.cache"},
 	}}
 	_, err := s.httpServer()

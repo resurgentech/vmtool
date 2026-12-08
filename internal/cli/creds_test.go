@@ -130,7 +130,7 @@ func TestCredsFetchErrors(t *testing.T) {
 	}
 	// No server: configured: a clear error in local mode.
 	t.Setenv(config.TokenEnv, gateToken)
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	var o, e bytes.Buffer
 	root, ev := rootFor(dir, &o, &e)
 	ev.tunnelExe = "/opt/vmtool/vmtool"

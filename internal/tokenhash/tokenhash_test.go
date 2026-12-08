@@ -3,19 +3,31 @@ package tokenhash
 import "testing"
 
 func TestHashAndCheck(t *testing.T) {
-	h := Hash("PLACEHOLDER-not-a-secret-1")
-	if len(h) != 64 || !Valid(h) {
-		t.Fatalf("Hash = %q", h)
+	h := Hash512("PLACEHOLDER-not-a-secret-1")
+	if len(h) != 128 || !Valid512(h) {
+		t.Fatalf("Hash512 = %q", h)
 	}
 	if !Check("PLACEHOLDER-not-a-secret-1", h) {
 		t.Fatal("right token rejected")
 	}
+	sha := Hash("PLACEHOLDER-not-a-secret-1")
 	for _, c := range []struct{ tok, hash string }{
 		{"other", h}, {"PLACEHOLDER-not-a-secret-1", ""}, {"", h}, {"x", "zz"},
+		{"PLACEHOLDER-not-a-secret-1", sha},
 	} {
 		if Check(c.tok, c.hash) {
 			t.Fatalf("Check(%q,%q) accepted", c.tok, c.hash)
 		}
+	}
+}
+
+func TestHash512(t *testing.T) {
+	h := Hash512("PLACEHOLDER-not-a-secret-1")
+	if len(h) != 128 || !Valid512(h) || h == Hash("PLACEHOLDER-not-a-secret-1") {
+		t.Fatalf("Hash512 = %q", h)
+	}
+	if Valid512(h[:127]) || Valid512("A"+h[1:]) {
+		t.Fatal("Valid512 accepted a bad value")
 	}
 }
 

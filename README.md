@@ -608,7 +608,7 @@ REST `GET /v1/inventory` show them too. Notes go with their inventory row
 **Host tokens.** A daemon reports with a *host token*, one per hypervisor,
 accepted by the store on its own report route and `whoami` and nowhere else
 (not on credentials, images or other hosts). Make one token per host, put
-each field in OpenBao, and give the store the SHA-256 of each token so it
+each field in OpenBao, and give the store the SHA-512 of each token so it
 learns them; a host's token is revoked by removing its field and its hash:
 
 ```bash
@@ -645,7 +645,7 @@ image. To deploy it, run the image behind a reverse proxy; the store checks
 its own bearer tokens.
 
 The store reads a `config.yaml` (listen address, `tokens.yaml` with the
-SHA-256 of each caller's token, so the store never holds a token, an
+SHA-512 of each caller's token, so the store never holds a token, an
 `enc.key` file of mode 0600 for the credential encryption, the S3 endpoint
 and bucket, with the S3 credentials in the environment, and the data
 directory). The store creates its bucket itself at start if it is missing. Image blobs live in the bucket, and metadata and
@@ -703,11 +703,12 @@ personal_keys:
   only reported, never dialled: absolute `https`, or `http` to a loopback host.
   A bad value stops the store at start with an error that names the setting and
   never prints the value.
-- The list holds SHA-256 hashes of keys; the store accepts an entry whose role
+- The list holds SHA-512 hashes of keys; the store accepts an entry whose role
   is `full`. **tokens.yaml callers and host tokens stay the operator's
-  fallback and always win:** an entry whose name or hash is a `tokens.yaml`
-  caller's or a host's is skipped (logged by name). `tokens.yaml` is still
-  required, with at least one entry. Once every client uses its own key, one
+  fallback and always win on the request:** bearer auth checks those SHA-512
+  hashes first. An entry whose name is a `tokens.yaml` caller or a host, or
+  whose hash is one of those stored hashes, is skipped (logged by name).
+  `tokens.yaml` is still required, with at least one entry. Once every client uses its own key, one
   entry is enough: an operator token, kept out of every `.env`, for when the
   provider is down.
 - Bearer order: a `tokens.yaml` caller; then a host token (a match is final:
@@ -787,7 +788,7 @@ needs:
 - a key of your own in the token file (`vmtool key request`; see
   [The client's key](#the-clients-key)), or, without a key provider, a `.env`
   with `VMTOOL_TOKEN`, the operator token whose hash is each daemon's
-  `token_sha256` (`just token-fetch` gets it from OpenBao);
+  `token_sha512` (`just token-fetch` gets it from OpenBao);
 - your CA in the system trust store, so TLS to the daemons
   (and to the store) verifies;
 - libvirt's client library (`libvirt-dev` on Debian/Ubuntu, `libvirt` on
@@ -847,7 +848,7 @@ scripts/verify-generate.sh             # fail if generated code is stale
 
 Every `vmtool` command (except `help`, `completion`, `config write` and the
 `key` commands) needs `config.yml` in the working directory and a key. A
-`VMTOOL_TOKEN` is checked against `token_sha256`: it comes from the
+`VMTOOL_TOKEN` is checked against `token_sha512`: it comes from the
 environment, else from `.env` in the working directory; a real `VMTOOL_TOKEN`
 in the environment wins over `.env`. With none, the key in the token file is
 used instead (next section). With no key anywhere every command stops with
@@ -872,9 +873,9 @@ With no `VMTOOL_TOKEN` in the environment or `.env`, `just install` and
 themselves.
 
 `vmtool server` serves HTTPS only and needs `tls_cert`, `tls_key` and
-`token_sha256` in `config.yml`; `just install` sets all three.
+`token_sha512` in `config.yml`; `just install` sets all three.
 
-That token is the operator's: every daemon's `token_sha256` is its hash. With a
+That token is the operator's: every daemon's `token_sha512` is its hash. With a
 key provider, clients use their own keys (next section), and the operator token
 stays in OpenBao and out of `.env`: `.env` holds only the OpenBao session.
 `just install` and `just deploy` read the token from OpenBao, so nothing is
@@ -893,7 +894,7 @@ A client has one key for the daemons and the local service (`VMTOOL_TOKEN`) and 
 
 With a key provider the token file is the normal source: each person or machine requests its own key, and neither
 the environment nor `.env` holds a token. `VMTOOL_TOKEN` and `VMTOOL_SERVER_TOKEN` are then the operator's tokens
-(the daemons' `token_sha256` and a store `tokens.yaml` caller). `just install` and `just deploy` read the first from
+(the daemons' `token_sha512` and a store `tokens.yaml` caller). `just install` and `just deploy` read the first from
 OpenBao themselves (`BAO_TOKEN_PATH`); when the provider is down, an operator exports them for that shell only. While
 `.env` holds a token, the token file is not looked at, so `just token` and `just token-fetch`, which both write
 `VMTOOL_TOKEN` into `.env`, are not for a site whose clients use their own keys.
@@ -904,11 +905,11 @@ directory, any other relative path is relative to `config.yml`'s directory), els
 with an error that names the file and never shows it, unless it is a regular file (a symlink is refused) with no
 group or other permission bits (`0600` or tighter) and is not empty. A missing file is no key.
 
-A `VMTOOL_TOKEN` that hashes to `token_sha256` passes, offline, as always. Any other key (one from the token file, or
+A `VMTOOL_TOKEN` that hashes to `token_sha512` passes, offline, as always. Any other key (one from the token file, or
 a `VMTOOL_TOKEN` that is not the operator's, as the child of a daemon carries) is not in `config.yml`, so the command
 asks the local service (`vmtool server`, the address in `listen`, trusting `tls_cert`) one authenticated question,
 `GET /v1/personal-keys`, with a 2 s limit. 200 passes; 401 stops the command with an error (for a token-file key it
-names the file; for a `VMTOOL_TOKEN` it says the token does not match `token_sha256` and the local service did not
+names the file; for a `VMTOOL_TOKEN` it says the token does not match `token_sha512` and the local service did not
 accept it either); a service that does not answer stops it with "vmtool.service is not answering at <address>; start
 it: sudo systemctl start vmtool". The client trusts exactly the certificate in the file `tls_cert` names, while the
 service serves the one it loaded at start, so restart the service whenever that file is replaced (a new
@@ -917,7 +918,7 @@ answering. That question goes only to this machine: the address in `listen` must
 or assigned to one of this machine's interfaces (an unspecified host such as `0.0.0.0` means loopback), or the key
 is not sent and the error says that `listen` is not an address of this machine. A `config.yml` that names someone
 else's address therefore cannot collect a key. `vmtool config write` never takes the token file's key: a personal
-key must not become a daemon's `token_sha256`, so it needs the operator token in `VMTOOL_TOKEN` or `--token-stdin`,
+key must not become a daemon's `token_sha512`, so it needs the operator token in `VMTOOL_TOKEN` or `--token-stdin`,
 and it refuses a token that equals the token file's key (a child of vmtool carries the caller's key as
 `VMTOOL_TOKEN`). `vmtool config write --no-personal-keys` removes the whole `personal_keys:` block first (the key
 list off), then applies any `--personal-keys-*` or `--key-request-url` flag given.
@@ -947,8 +948,8 @@ None of these prompts; all take `--json`, and none needs the token gate.
 
 - `vmtool key request [--role R]` files or resumes a request and stores the key. A key the local service accepts
   stays put: "a key is already at <path>" (`{"token_file", "result": "present"}`). A key that service refuses
-  (401 or 403) is moved to `<path>.refused` and a new request is filed. If the service cannot be reached, the
-  file stays and the command fails. With no key yet it needs no `config.yml` when `--key-request-url` (or the
+  (401 or 403) is moved to `<path>.refused` and a new request is filed, once a request can be filed. With no
+  request URL, or if the service cannot be reached, the file stays and the command fails. With no key yet it needs no `config.yml` when `--key-request-url` (or the
   variable) gives the URL; else `server.url`. A key already in the file is checked with the local service, which
   needs `config.yml`.
 - `vmtool key status` is read-only and offline: the token file's path and whether it is present, absent or
@@ -1056,7 +1057,7 @@ is additive: nothing else in the API changes, and a client of an older 2.x API
 works against it unchanged. A daemon older than 2.11.0 answers `401` there.
 ### Keys from a pulled list (`personal_keys.url`, API 2.11.0)
 
-Besides the one shared token (`token_sha256`), a daemon can accept the personal
+Besides the one shared token (`token_sha512`), a daemon can accept the personal
 keys that a key provider lists. Both roles do it, workstation and hypervisor.
 It is off unless `url` is set; there is no default address.
 
@@ -1076,17 +1077,20 @@ personal_keys:
   `token_file`, `cache_file` and `allow_insecure_http` without `url` are a
   config error. A bad value is a config load error that names the setting and
   never prints the value.
-- The list holds SHA-256 hashes of keys; the daemon accepts an entry whose role
-  is `full`. An entry that carries the hash of `token_sha256` is skipped: the
-  local token always wins.
+- The list holds SHA-512 hashes of keys; the daemon accepts an entry whose role
+  is `full`. An entry whose hash equals `token_sha512` is skipped, so those
+  bytes stay the local token. `config write` sets `token_sha512` from the
+  same operator token it hashes into `token_sha256`. A config that has only
+  `token_sha256` does not authenticate that token and does not skip a
+  listed copy; the next `config write` sets `token_sha512`.
 - The daemon pulls at start and every `refresh`, and keeps the last good list
   in `cache_file`, so it starts with the provider down. While the provider is
   down it serves the last good list however old it is. A key that is not in the
   list triggers one conditional pull (at most one per `refresh_on_miss`) before
   it is refused, so a key issued a moment ago works on first use, and a key
   removed from the list stops at the next pull. With no cache and no provider
-  only `token_sha256` works.
-- A request is authenticated by `token_sha256` first, then by the list. The
+  only `token_sha512` works.
+- A request is authenticated by `token_sha512` first, then by the list. The
   token a workstation forwards to a hypervisor, and gives to ssh children, is
   always the caller's own, whichever way it was accepted.
 - At start the daemon logs `personal_keys: list origin=... entries=...
@@ -1205,7 +1209,7 @@ value.
   (relative names, resolved against `config.yml`'s directory).
 - **Request URL set:** `--key-request-url` is passed, with or without a list.
 - **The operator token.** Both scripts need it for `config write`, which
-  hashes it into `token_sha256`. The first non-empty source wins:
+  hashes it into `token_sha256` and `token_sha512`. The first non-empty source wins:
   `VMTOOL_TOKEN` in the environment, then a `VMTOOL_TOKEN` line in `.env`
   (neither calls `bao`), then `bao kv get -field=string "$BAO_TOKEN_PATH"`
   with the OpenBao session. One line names the source (`operator token:

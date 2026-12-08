@@ -125,7 +125,7 @@ ssh() { env -u VAULT_ADDR -u VAULT_TOKEN ssh "$@"; }
 scp() { env -u VAULT_ADDR -u VAULT_TOKEN scp "$@"; }
 
 # resolve_operator_token <root>: finds the operator token (the one `vmtool
-# config write` hashes into token_sha256) and leaves it in the shell variable
+# config write` hashes into token_sha512) and leaves it in the shell variable
 # tok, which is never exported, with its source in tok_source. The first
 # non-empty one wins:
 #   1. VMTOOL_TOKEN in the environment                      (environment)

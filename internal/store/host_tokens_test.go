@@ -37,15 +37,15 @@ func TestHostTokensMissingFileMeansNone(t *testing.T) {
 
 func TestHostTokensLoad(t *testing.T) {
 	f := newFixture(t)
-	f.hostTokens = "hv1: " + tokenhash.Hash(tokH) + "\nPLACEHOLDER-HOST: " + tokenhash.Hash("PLACEHOLDER-not-a-secret-4") + "\n"
+	f.hostTokens = "hv1: " + tokenhash.Hash512(tokH) + "\nPLACEHOLDER-HOST: " + tokenhash.Hash512("PLACEHOLDER-not-a-secret-4") + "\n"
 	c := mustLoad(t, f)
-	if len(c.HostTokens) != 2 || c.HostTokens["hv1"] != tokenhash.Hash(tokH) {
+	if len(c.HostTokens) != 2 || c.HostTokens["hv1"] != tokenhash.Hash512(tokH) {
 		t.Fatalf("HostTokens = %v", c.HostTokens)
 	}
 }
 
 func TestHostTokensRefused(t *testing.T) {
-	good := tokenhash.Hash(tokH)
+	good := tokenhash.Hash512(tokH)
 	cases := []struct {
 		name string
 		set  func(*fixture)
@@ -56,9 +56,9 @@ func TestHostTokensRefused(t *testing.T) {
 		{"value not a string", func(f *fixture) { f.hostTokens = "hv1: [" + tokH + "]\n" }, "host tokens file"},
 		{"host name with a dot", func(f *fixture) { f.hostTokens = "hv1.lab: " + good + "\n" }, "host name"},
 		{"host name with a space", func(f *fixture) { f.hostTokens = "\"a b\": " + good + "\n" }, "host name"},
-		{"hash not hex", func(f *fixture) { f.hostTokens = "hv1: " + tokH + "\n" }, "64 lowercase hex"},
-		{"hash short", func(f *fixture) { f.hostTokens = "hv1: abc\n" }, "64 lowercase hex"},
-		{"hash also a user token", func(f *fixture) { f.hostTokens = "hv1: " + tokenhash.Hash(tokA) + "\n" }, "also in the tokens file"},
+		{"hash not hex", func(f *fixture) { f.hostTokens = "hv1: " + tokH + "\n" }, "128 lowercase hex"},
+		{"hash short", func(f *fixture) { f.hostTokens = "hv1: abc\n" }, "128 lowercase hex"},
+		{"hash also a user token", func(f *fixture) { f.hostTokens = "hv1: " + tokenhash.Hash512(tokA) + "\n" }, "also in the tokens file"},
 		{"one hash for two hosts", func(f *fixture) { f.hostTokens = "hv1: " + good + "\nhv2: " + good + "\n" }, "more than one host"},
 	}
 	for _, c := range cases {
@@ -77,8 +77,8 @@ func hostServer(t *testing.T) (*httptest.Server, *bytes.Buffer) {
 	var logs bytes.Buffer
 	c := &Config{
 		Listen:     "127.0.0.1:8095",
-		Tokens:     map[string]string{"alice": tokenhash.Hash(tokA)},
-		HostTokens: map[string]string{"hv1": tokenhash.Hash(tokH)},
+		Tokens:     map[string]string{"alice": tokenhash.Hash512(tokA)},
+		HostTokens: map[string]string{"hv1": tokenhash.Hash512(tokH)},
 	}
 	s := NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{Blob: blob.NewMemory(), DB: openTestDB(t)})
 	ts := httptest.NewServer(s.Handler())
@@ -110,7 +110,7 @@ func TestWhoamiKind(t *testing.T) {
 	if !strings.Contains(logs.String(), `"caller":"host/hv1"`) || !strings.Contains(logs.String(), `"caller":"alice"`) {
 		t.Errorf("log lacks the callers:\n%s", logs.String())
 	}
-	for _, tok := range []string{tokA, tokH, tokenhash.Hash(tokH)} {
+	for _, tok := range []string{tokA, tokH, tokenhash.Hash512(tokH)} {
 		if strings.Contains(logs.String(), tok) {
 			t.Errorf("log carries %q", tok)
 		}
@@ -153,7 +153,7 @@ func TestHostTokenAllowList(t *testing.T) {
 	if resp, _ := do(t, "GET", ts.URL+"/v1/images/PLACEHOLDER-name/blob", "Ticket "+tokH, ""); resp.StatusCode != 401 {
 		t.Errorf("host token as a ticket = %d, want 401", resp.StatusCode)
 	}
-	if strings.Contains(logs.String(), tokH) || strings.Contains(logs.String(), tokenhash.Hash(tokH)) {
+	if strings.Contains(logs.String(), tokH) || strings.Contains(logs.String(), tokenhash.Hash512(tokH)) {
 		t.Errorf("log carries the host token or its hash")
 	}
 }
@@ -161,7 +161,7 @@ func TestHostTokenAllowList(t *testing.T) {
 // The report route arrives in N3; until then the allow-list names it, so
 // authenticate accepts a host token on that pattern and on no other write.
 func TestHostTokenAllowListNamesReportRoute(t *testing.T) {
-	c := &Config{Tokens: map[string]string{"alice": tokenhash.Hash(tokA)}, HostTokens: map[string]string{"hv1": tokenhash.Hash(tokH)}}
+	c := &Config{Tokens: map[string]string{"alice": tokenhash.Hash512(tokA)}, HostTokens: map[string]string{"hv1": tokenhash.Hash512(tokH)}}
 	s := NewServer(c, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Deps{})
 	req := func() *http.Request {
 		r := httptest.NewRequest("PUT", "/v1/hosts/hv1/inventory", nil)

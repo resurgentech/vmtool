@@ -7,7 +7,7 @@ import (
 )
 
 func TestServerFrom(t *testing.T) {
-	cfg := &config.Config{Listen: "0.0.0.0:9999", TokenSHA256: config.Hash("test-token")}
+	cfg := &config.Config{Listen: "0.0.0.0:9999", TokenSHA256: config.Hash("test-token"), TokenSHA512: config.Hash512("test-token")}
 	s := serverFrom(cfg, "127.0.0.1:9473", false)
 	if s.Config != cfg {
 		t.Fatalf("config not passed through: %+v", s.Config)

@@ -868,7 +868,7 @@ func newE2E(t *testing.T, image []byte) *e2e {
 	res := hosts.NewWith("veritech01", config.RoleHypervisor, nil, func() (app.Manager, func(), error) { return pm, func() {}, nil })
 	manifest := filepath.Join(t.TempDir(), vmtool.ImageManifestFile)
 	h := chain(&handlers{hosts: res, role: config.RoleHypervisor, imageManifest: manifest}, func(next http.Handler) http.Handler {
-		return requireBearer(config.Hash(testToken), publicRoutes(), next)
+		return requireBearer(config.Hash512(testToken), publicRoutes(), next)
 	})
 	log := &authLog{next: h}
 	srv := httptest.NewUnstartedServer(log)

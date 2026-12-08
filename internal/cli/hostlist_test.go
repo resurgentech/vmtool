@@ -71,7 +71,7 @@ func norm(s string) string {
 const twoHostsConfig = "name: jetfire\n"
 
 func twoHostCfg(extra string) string {
-	return twoHostsConfig + "token_sha256: " + config.Hash(gateToken) + "\nhosts:\n  veritech01: { address: v.labtwo, ssh_user: ubuntu }\n" + extra
+	return twoHostsConfig + "token_sha256: " + config.Hash(gateToken) + "\ntoken_sha512: " + config.Hash512(gateToken) + "\nhosts:\n  veritech01: { address: v.labtwo, ssh_user: ubuntu }\n" + extra
 }
 
 func TestListAllHosts(t *testing.T) {
@@ -211,7 +211,7 @@ func TestHostsLocalCertWarning(t *testing.T) {
 	oldNow := nowFn
 	nowFn = func() time.Time { return now }
 	t.Cleanup(func() { nowFn = oldNow })
-	dir := writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir := writeWorkdir(t, "name: jetfire\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	installListHosts(t, map[string]listMgr{})
 	old := newResolver
 	newResolver = func(e *env) *hosts.Resolver {

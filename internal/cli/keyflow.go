@@ -109,7 +109,8 @@ func (e *env) requestKey(cmd *cobra.Command, role string) (request.Result, strin
 	res, err := request.Ensure(cmdContext(cmd), request.Options{
 		ServiceURL: serviceURL, Override: override, TokenPath: tokenPath,
 		Role: role, NameHint: nameHint(), Tool: "vmtool/" + buildinfo.Version(),
-		Wait: wait,
+		Wait:   wait,
+		Accept: e.acceptFileKey(cmd, tokenPath),
 		Notify: func(n request.Notice) {
 			if wait {
 				fmt.Fprintln(w, n.String())
@@ -152,7 +153,7 @@ func keyErr(lines []string, exit int, code string) error {
 }
 
 // gate loads config.yml and the key and checks the key. A VMTOOL_TOKEN (the
-// environment or .env) is checked against token_sha256, offline. A key from
+// environment or .env) is checked against token_sha512, offline. A key from
 // the token file is checked by the local service. With no key at all and a
 // request URL, it files (or resumes) a key request. It fills e.cfg, e.token
 // and e.tokenSource, or returns a *gateError (or a *cliError for the request
@@ -190,7 +191,7 @@ func (e *env) gate(cmd *cobra.Command) error {
 	// be a personal key (a daemon hands its ssh child the caller's key this
 	// way), which only the local service can check. It is checked like a
 	// token-file key; e.tokenSource keeps its real source.
-	fromEnv := src != config.SourceFile && !config.Check(key, cfg.TokenSHA256)
+	fromEnv := src != config.SourceFile && !config.Check(key, cfg.TokenSHA512)
 	if src == config.SourceFile || fromEnv {
 		if err := e.checkFileKey(cmdContext(cmd), cfg, key, fresh, fromEnv); err != nil {
 			return err
@@ -202,7 +203,7 @@ func (e *env) gate(cmd *cobra.Command) error {
 
 // checkFileKey asks the local service whether it accepts key (the one place a
 // key that is not the operator's is checked before a command runs): a
-// token-file key, or, with fromEnv, a VMTOOL_TOKEN that is not token_sha256's.
+// token-file key, or, with fromEnv, a VMTOOL_TOKEN that is not token_sha512's.
 // The call goes only to an address of this machine (errKeyCheckNotLocal).
 // After a fresh key one 401 is retried once after keyRetryDelay: the service
 // may not have pulled the list yet.
@@ -220,17 +221,17 @@ func (e *env) checkFileKey(ctx context.Context, cfg *config.Config, key string, 
 	var notLocal *errKeyCheckNotLocal
 	switch {
 	case errors.As(err, &notLocal):
-		return &gateError{err: err, msg: fmt.Sprintf("vmtool: the key was not sent: listen (%s) in %s is not an address of this machine, and the key is only checked by a service on this machine; fix listen, or use the operator token (token_sha256)",
+		return &gateError{err: err, msg: fmt.Sprintf("vmtool: the key was not sent: listen (%s) in %s is not an address of this machine, and the key is only checked by a service on this machine; fix listen, or use the operator token (token_sha512)",
 			notLocal.addr, config.FileName)}
 	case err != nil && fromEnv:
-		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s does not match token_sha256 in %s, and vmtool.service is not answering at %s to check it as a personal key; start it: sudo systemctl start vmtool",
+		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s does not match token_sha512 in %s, and vmtool.service is not answering at %s to check it as a personal key; start it: sudo systemctl start vmtool",
 			config.TokenEnv, config.FileName, localAddr(cfg))}
 	case err != nil:
 		return &gateError{err: err, msg: fmt.Sprintf("vmtool.service is not answering at %s; start it: sudo systemctl start vmtool", localAddr(cfg))}
 	case status >= 200 && status < 300:
 		return nil
 	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && fromEnv:
-		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s does not match token_sha256 in %s and the local service did not accept it either; run 'just token-fetch', or 'just install' after 'just token'",
+		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s does not match token_sha512 in %s and the local service did not accept it either; run 'just token-fetch', or 'just install' after 'just token'",
 			config.TokenEnv, config.FileName)}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: the key in %s was not accepted by vmtool.service; run 'vmtool key request' to ask for another", tokenPath)}

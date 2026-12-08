@@ -71,7 +71,7 @@ func realStoreSessionDB(t *testing.T) (*StoreSession, *storeclient.Client, *db.D
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	c := &store.Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash(stTok)}}
+	c := &store.Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash512(stTok)}}
 	var logs bytes.Buffer
 	ts := httptest.NewTLSServer(store.NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), store.Deps{Blob: blob.NewMemory(), DB: d}).Handler())
 	t.Cleanup(ts.Close)

@@ -73,7 +73,7 @@ var paramRE = regexp.MustCompile(`\{[^}]+\}`)
 func concrete(p string) string { return paramRE.ReplaceAllString(p, "x") }
 
 func authedServer() *Server {
-	return &Server{Config: &config.Config{TokenSHA256: config.Hash(testToken)}, PlaybookDir: "playbooks"}
+	return &Server{Config: &config.Config{TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken)}, PlaybookDir: "playbooks"}
 }
 
 func TestSpecSecurity(t *testing.T) {
@@ -233,7 +233,7 @@ func TestAuthBeforeBody(t *testing.T) {
 	check401(t, rec, "POST /vms oversized body")
 }
 
-// A Config with no token_sha256 must not authenticate anything.
+// A Config with no token_sha512 must not authenticate anything.
 func TestAuthEmptyHashRejects(t *testing.T) {
 	h := (&Server{Config: &config.Config{}}).Handler()
 	r := httptest.NewRequest(http.MethodGet, "/v1/metal", nil)
@@ -321,9 +321,9 @@ func writeCert(t *testing.T, dir string) (certPath, keyPath string, pool *x509.C
 func TestHTTPServerRules(t *testing.T) {
 	dir := t.TempDir()
 	writeCert(t, dir)
-	hash := config.Hash(testToken)
+	hash := config.Hash512(testToken)
 	tlsCfg := func(listen string) *config.Config {
-		return &config.Config{Dir: dir, Listen: listen, TokenSHA256: hash, TLSCert: "tls/test.crt", TLSKey: "tls/test.key"}
+		return &config.Config{Dir: dir, Listen: listen, TokenSHA512: hash, TLSCert: "tls/test.crt", TLSKey: "tls/test.key"}
 	}
 	for _, tc := range []struct {
 		name    string
@@ -336,19 +336,19 @@ func TestHTTPServerRules(t *testing.T) {
 		{name: "no config default", s: &Server{}, wantErr: "config.yml"},
 		{name: "no config ::1", s: &Server{Listen: "[::1]:9473"}, wantErr: "config.yml"},
 		{name: "no config 0.0.0.0", s: &Server{Listen: "0.0.0.0:9473"}, wantErr: "config.yml"},
-		{name: "empty config", s: &Server{Config: &config.Config{Dir: dir}}, wantErr: "token_sha256"},
-		{name: "hash only loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA256: hash}}, wantErr: "tls"},
-		{name: "hash only localhost", s: &Server{Config: &config.Config{Dir: dir, Listen: "localhost:9473", TokenSHA256: hash}}, wantErr: "tls"},
-		{name: "hash only off loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "0.0.0.0:9473", TokenSHA256: hash}}, wantErr: "tls"},
-		{name: "tls no hash loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TLSCert: "tls/test.crt", TLSKey: "tls/test.key"}}, wantErr: "token_sha256"},
-		{name: "tls no hash off loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "0.0.0.0:9473", TLSCert: "tls/test.crt", TLSKey: "tls/test.key"}}, wantErr: "token_sha256"},
-		{name: "cert without key", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA256: hash, TLSCert: "tls/test.crt"}}, wantErr: "tls_key"},
-		{name: "key without cert", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA256: hash, TLSKey: "tls/test.key"}}, wantErr: "tls_cert"},
-		{name: "missing cert file", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA256: hash, TLSCert: "tls/none.crt", TLSKey: "tls/test.key"}}, wantErr: "tls"},
+		{name: "empty config", s: &Server{Config: &config.Config{Dir: dir}}, wantErr: "token_sha512"},
+		{name: "hash only loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA512: hash}}, wantErr: "tls"},
+		{name: "hash only localhost", s: &Server{Config: &config.Config{Dir: dir, Listen: "localhost:9473", TokenSHA512: hash}}, wantErr: "tls"},
+		{name: "hash only off loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "0.0.0.0:9473", TokenSHA512: hash}}, wantErr: "tls"},
+		{name: "tls no hash loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TLSCert: "tls/test.crt", TLSKey: "tls/test.key"}}, wantErr: "token_sha512"},
+		{name: "tls no hash off loopback", s: &Server{Config: &config.Config{Dir: dir, Listen: "0.0.0.0:9473", TLSCert: "tls/test.crt", TLSKey: "tls/test.key"}}, wantErr: "token_sha512"},
+		{name: "cert without key", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA512: hash, TLSCert: "tls/test.crt"}}, wantErr: "tls_key"},
+		{name: "key without cert", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA512: hash, TLSKey: "tls/test.key"}}, wantErr: "tls_cert"},
+		{name: "missing cert file", s: &Server{Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA512: hash, TLSCert: "tls/none.crt", TLSKey: "tls/test.key"}}, wantErr: "tls"},
 		{name: "tls off loopback", s: &Server{Config: tlsCfg("0.0.0.0:9473")}, wantTLS: true, addr: "0.0.0.0:9473"},
 		{name: "tls loopback", s: &Server{Config: tlsCfg("127.0.0.1:9473")}, wantTLS: true, addr: "127.0.0.1:9473"},
 		{name: "flag overrides config", s: &Server{Listen: "127.0.0.1:1234", Config: tlsCfg("0.0.0.0:9473")}, wantTLS: true, addr: "127.0.0.1:1234"},
-		{name: "flag off loopback refused", s: &Server{Listen: "0.0.0.0:1234", Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA256: hash}}, wantErr: "tls"},
+		{name: "flag off loopback refused", s: &Server{Listen: "0.0.0.0:1234", Config: &config.Config{Dir: dir, Listen: "127.0.0.1:9473", TokenSHA512: hash}}, wantErr: "tls"},
 		{name: "config empty listen", s: &Server{Config: tlsCfg("")}, wantTLS: true, addr: "127.0.0.1:9473"},
 	} {
 		srv, err := tc.s.httpServer()
@@ -397,7 +397,7 @@ func TestListenAndServeRefusesWithoutTLS(t *testing.T) {
 	dir := t.TempDir()
 	for _, s := range []*Server{
 		{Listen: "127.0.0.1:0"},
-		{Listen: "127.0.0.1:0", Config: &config.Config{Dir: dir, TokenSHA256: config.Hash(testToken)}},
+		{Listen: "127.0.0.1:0", Config: &config.Config{Dir: dir, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken)}},
 	} {
 		done := make(chan error, 1)
 		go func() { done <- s.ListenAndServe() }()
@@ -417,7 +417,7 @@ func TestServeTLS(t *testing.T) {
 	dir := t.TempDir()
 	_, _, pool := writeCert(t, dir)
 	s := &Server{Listen: "127.0.0.1:0", PlaybookDir: "playbooks", Config: &config.Config{
-		Dir: dir, TokenSHA256: config.Hash(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
+		Dir: dir, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken), TLSCert: "tls/test.crt", TLSKey: "tls/test.key",
 	}}
 	srv, err := s.httpServer()
 	if err != nil {

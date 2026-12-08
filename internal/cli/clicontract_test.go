@@ -43,7 +43,7 @@ type jsonCase struct {
 var jsonCases = map[string]jsonCase{
 	"vmtool key request": {setup: func(t *testing.T) (string, []string) {
 		r := newKeyRig(t, "")
-		r.putKey(t, "contract-key", 0o600)
+		r.putKey(t, r.prov.Key(), 0o600)
 		return r.dir, []string{"key", "request"}
 	}},
 	"vmtool key status": {setup: func(t *testing.T) (string, []string) {
@@ -317,7 +317,7 @@ func TestUsageExitCode(t *testing.T) {
 func TestJSONCommandError(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	r := runContract(t, dir, "vmtool inventory", "--json", "inventory")
 	var obj struct {
 		Error struct{ Code, Message string } `json:"error"`

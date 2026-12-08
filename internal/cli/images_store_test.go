@@ -133,7 +133,7 @@ func TestImagesPullDefaultsToImageDir(t *testing.T) {
 	t.Setenv(config.ServerTokenEnv, storeTok)
 	t.Chdir(t.TempDir())
 	imgDir := t.TempDir()
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\nimage_dir: "+imgDir+"\n"+s.cfg(), "")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\nimage_dir: "+imgDir+"\n"+s.cfg(), "")
 	s.images["base.qcow2"], s.updated["base.qcow2"] = []byte("PLACEHOLDER"), time.Now()
 	r := runGate(t, dir, pullKeep, "images", "pull", "base.qcow2")
 	if r.err != nil {
@@ -169,7 +169,7 @@ func TestImagesListStore(t *testing.T) {
 func TestImagesStoreCommandsNeedAStore(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	file := filepath.Join(t.TempDir(), "base.qcow2")
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)

@@ -231,7 +231,7 @@ func TestInventoryJSON(t *testing.T) {
 func TestInventoryNeedsAStore(t *testing.T) {
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
-	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\n", "")
+	dir := writeWorkdir(t, "name: ws\ntoken_sha256: "+config.Hash(gateToken)+"\ntoken_sha512: "+config.Hash512(gateToken)+"\n", "")
 	r := runGate(t, dir, invKeep, "inventory")
 	if r.err == nil || !strings.Contains(r.err.Error(), "no store is configured") || r.out != "" {
 		t.Fatalf("no store: %v, out %q", r.err, r.out)

@@ -45,7 +45,7 @@ func configCmd(dirFn func() (string, error)) *cobra.Command {
 	)
 	write := &cobra.Command{
 		Use:   "write",
-		Short: "Create or update config.yml, setting token_sha256 from the token",
+		Short: "Create or update config.yml, setting token_sha256 and token_sha512 from the token",
 		Example: `  vmtool config write --name ws
   printf '%s\n' "$TOKEN" | vmtool config write --json --token-stdin --role hypervisor
 
@@ -65,7 +65,7 @@ func configCmd(dirFn func() (string, error)) *cobra.Command {
 					return config.ErrNoToken
 				}
 			} else if token, err = config.Token(dir); err != nil {
-				// Never the token file: a personal key must not become token_sha256.
+				// Never the token file: a personal key must not become token_sha512.
 				if p, perr := config.TokenFilePath(dir); perr == nil && errors.Is(err, config.ErrNoToken) {
 					if _, serr := os.Lstat(p); serr == nil {
 						return fmt.Errorf("%w; the token file is not used here: export the operator token (VMTOOL_TOKEN) for this shell, or pass --token-stdin", err)
@@ -74,7 +74,7 @@ func configCmd(dirFn func() (string, error)) *cobra.Command {
 				return err
 			}
 			if tokenIsFileKey(dir, token) {
-				return errors.New("the token is the personal key in the token file and must not become token_sha256; export the operator token (VMTOOL_TOKEN) for this shell, or pass it with --token-stdin")
+				return errors.New("the token is the personal key in the token file and must not become token_sha512; export the operator token (VMTOOL_TOKEN) for this shell, or pass it with --token-stdin")
 			}
 			if err := config.Write(dir, token, opts); err != nil {
 				return err

@@ -19,7 +19,7 @@ import (
 func testServerNoDB(t *testing.T) (*httptest.Server, *bytes.Buffer) {
 	t.Helper()
 	var logs bytes.Buffer
-	c := &Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash(tokA)}}
+	c := &Config{Listen: "127.0.0.1:8095", Tokens: map[string]string{"alice": tokenhash.Hash512(tokA)}}
 	ts := httptest.NewServer(NewServer(c, slog.New(slog.NewJSONHandler(&logs, nil)), Deps{}).Handler())
 	t.Cleanup(ts.Close)
 	return ts, &logs

@@ -1,10 +1,11 @@
 # Copy to config.yml (gitignored). `vmtool config write` creates/updates it and
-# sets token_sha256 from VMTOOL_TOKEN (env or .env). The token itself is never
-# stored here.
+# sets token_sha512 (bearer auth) and token_sha256 from VMTOOL_TOKEN (env or
+# .env). The token itself is never stored here.
 name: ws1                      # optional; default: short hostname
 role: workstation             # workstation | hypervisor
 listen: 127.0.0.1:9473        # default
-token_sha256: ""              # 64 lowercase hex; set by `vmtool config write`
+token_sha256: ""              # 64 lowercase hex; still written by `vmtool config write`
+token_sha512: ""              # 128 lowercase hex; bearer auth. the same write. a listed copy of this token is skipped
 tls_cert: tls/ws1.example.lab.crt
 tls_key: tls/ws1.example.lab.key
 ip_wait_seconds: 120          # create's wait for a VM's address; 0 or absent = 120, else 1..3600

@@ -149,7 +149,7 @@ func resolveKey(dir, envKey string, none error) (key, src string, err error) {
 // token file when the file is refused. Never print or log the key.
 //
 // Token stays the operator token alone (environment, .env): `config write`
-// hashes it into token_sha256 and a personal key must never become that.
+// hashes it into token_sha512 and a personal key must never become that.
 func DaemonKey(dir string) (key, src string, err error) {
 	return resolveKey(dir, TokenEnv, ErrNoToken)
 }

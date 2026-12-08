@@ -111,7 +111,7 @@ func storeServer(t *testing.T, s *srvStore, storeToken string) *httptest.Server 
 	t.Helper()
 	t.Chdir(t.TempDir())
 	t.Setenv(config.ServerTokenEnv, storeToken)
-	cfg := &config.Config{Dir: t.TempDir(), TokenSHA256: config.Hash(testToken)}
+	cfg := &config.Config{Dir: t.TempDir(), TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken)}
 	srv := &Server{Config: cfg, PlaybookDir: "playbooks"}
 	if s != nil {
 		cfg.Server.URL = s.ts.URL

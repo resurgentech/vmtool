@@ -30,7 +30,7 @@ func (s *Server) clock() time.Time {
 	return time.Now()
 }
 
-// initKeys builds, once, what authentication needs besides token_sha256: the
+// initKeys builds, once, what authentication needs besides token_sha512: the
 // local token's use counter and, when config.yml sets personal_keys.url, the
 // key list's Source. It does not start the Source (startKeys) and it never
 // touches the network. It does read the pull-token file once (keylist.New), so
@@ -46,7 +46,7 @@ func (s *Server) initKeys() error {
 		return nil
 	}
 	c, p := s.Config, s.Config.PersonalKeys
-	local := strings.ToLower(c.TokenSHA256)
+	local := strings.ToLower(c.TokenSHA512)
 	src, err := keylist.New(keylist.Options{
 		URL:               p.URL,
 		TokenFile:         c.Path(p.TokenFile),
@@ -54,10 +54,13 @@ func (s *Server) initKeys() error {
 		Refresh:           p.Refresh,
 		RefreshOnMiss:     p.RefreshOnMiss,
 		AllowInsecureHTTP: p.AllowInsecureHTTP,
-		// An entry with token_sha256's hash is skipped: the local token
-		// wins, and is counted as the local token.
+		// An entry whose hash is token_sha512 is skipped: those bytes stay
+		// the local token, and are counted as the local token. Bearer auth
+		// matches token_sha512 first, so the skip and the check are the
+		// same hash. A config with no token_sha512 does not authenticate
+		// the operator token as the local token.
 		Accept: keylist.AcceptRoles([]string{keyRole}, func(e keylist.Entry) bool {
-			return local != "" && strings.ToLower(e.SHA256) == local
+			return local != "" && strings.ToLower(e.SHA512) == local
 		}),
 		Logger: slog.Default(),
 	})
@@ -87,7 +90,7 @@ func (s *Server) startKeys(ctx context.Context) error {
 	return nil
 }
 
-// authenticator decides whether a bearer token is accepted: token_sha256
+// authenticator decides whether a bearer token is accepted: token_sha512
 // first, then the pulled key list when there is one.
 type authenticator struct {
 	hash  string
@@ -95,7 +98,7 @@ type authenticator struct {
 	local *localTokenUse
 }
 
-// localTokenUse counts the requests token_sha256 authenticated since the
+// localTokenUse counts the requests token_sha512 authenticated since the
 // process started, remembers the time of the last one and logs one line at
 // most once an hour. It is safe for concurrent use and cheap: one short
 // critical section per authenticated request.

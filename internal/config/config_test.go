@@ -75,6 +75,8 @@ func TestLoadValidation(t *testing.T) {
 		"config name":     "name: foo\nrole: hypervisor\nhosts:\n  foo: { address: a, ssh_user: u }\n",
 		"short hash":      "token_sha256: abc\n",
 		"upper hash":      "token_sha256: " + strings.ToUpper(hash) + "\n",
+		"short sha512":    "token_sha512: abcd\n",
+		"upper sha512":    "token_sha512: " + strings.ToUpper(strings.Repeat("ab", 64)) + "\n",
 		"missing address": "hosts:\n  h1: { ssh_user: u }\n",
 		"bad yaml":        "name: [\n",
 	}
@@ -90,6 +92,11 @@ func TestLoadValidation(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeFile(t, dir, "config.yml", "role: hypervisor\ntoken_sha256: "+hash+"\n")
+	if _, err := Load(dir); err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
+	writeFile(t, dir, "config.yml", "role: hypervisor\ntoken_sha256: "+hash+"\ntoken_sha512: "+strings.Repeat("ab", 64)+"\n")
 	if _, err := Load(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -142,11 +149,11 @@ func TestTokenAbsent(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	h := Hash("s3cret")
-	if len(h) != 64 {
+	h := Hash512("s3cret")
+	if len(h) != 128 {
 		t.Fatal(h)
 	}
-	if !Check("s3cret", h) || Check("other", h) || Check("s3cret", "") || Check("", h) || Check("s3cret", "zz") {
+	if !Check("s3cret", h) || Check("other", h) || Check("s3cret", "") || Check("", h) || Check("s3cret", "zz") || Check("s3cret", Hash("s3cret")) {
 		t.Fatal("Check wrong")
 	}
 }
@@ -158,7 +165,7 @@ func TestVerify(t *testing.T) {
 	if err := Verify(dir); !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNoToken) {
 		t.Fatalf("%v", err)
 	}
-	writeFile(t, dir, "config.yml", "token_sha256: "+Hash("good")+"\n")
+	writeFile(t, dir, "config.yml", "token_sha256: "+Hash("good")+"\ntoken_sha512: "+Hash512("good")+"\n")
 	if err := Verify(dir); !errors.Is(err, ErrNoToken) {
 		t.Fatalf("%v", err)
 	}

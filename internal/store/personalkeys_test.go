@@ -45,8 +45,8 @@ func newKeyEnv(t *testing.T, l *keyclienttest.List, edit ...func(*Config)) *keyE
 	e := &keyEnv{logs: &syncBuf{}, l: l}
 	e.cfg = &Config{
 		Listen:     "127.0.0.1:8095",
-		Tokens:     map[string]string{"alice": tokenhash.Hash(tokA), "bob": tokenhash.Hash(tokB)},
-		HostTokens: map[string]string{"hv1": tokenhash.Hash(tokH)},
+		Tokens:     map[string]string{"alice": tokenhash.Hash512(tokA), "bob": tokenhash.Hash512(tokB)},
+		HostTokens: map[string]string{"hv1": tokenhash.Hash512(tokH)},
 	}
 	if l != nil {
 		e.cfg.PersonalKeys = keycfg.Settings{
@@ -216,22 +216,29 @@ func TestListedEntriesTakenLocallyAreSkipped(t *testing.T) {
 	l := keyclienttest.NewList(t)
 	l.Add("hv1", "full", keyP1)           // a host's name, a new hash
 	l.Add("alice", "full", keyP2)         // a tokens.yaml caller's name, a new hash
-	l.Add("renamed-host", "full", tokH)   // a host token's hash under another name
-	l.Add("renamed-caller", "full", tokA) // a tokens.yaml hash under another name
+	l.Add("renamed-host", "full", tokH)   // the host token's bytes under another name
+	l.Add("renamed-caller", "full", tokA) // a tokens.yaml token's bytes under another name
 	l.Add("shouty", "full", keyP3)        // control: accepted
 	l.Add("reader", "readonly", keyOther) // an unknown role: skipped
 	e := newKeyEnv(t, l)
 	e.waitProvider(t)
 
+	// Name, hash and role skips leave one.
 	if n := e.s.keys.Load().Len(); n != 1 {
-		t.Fatalf("%d entries live, want 1 (the control)", n)
+		t.Fatalf("%d entries live, want 1", n)
 	}
 	for _, k := range []string{keyP1, keyP2, keyOther} {
 		if c := e.code(t, "GET", "/v1/whoami", k, ""); c != 401 {
 			t.Errorf("a skipped entry's key = %d, want 401", c)
 		}
 	}
-	// The local tokens are what they were.
+	if _, _, ok := e.s.keys.Load().Lookup(tokA); ok {
+		t.Error("renamed-caller is live")
+	}
+	if _, _, ok := e.s.keys.Load().Lookup(tokH); ok {
+		t.Error("renamed-host is live")
+	}
+	// Presenting those bytes is still the local caller.
 	whoami := func(tok string) string {
 		_, body := do(t, "GET", e.ts.URL+"/v1/whoami", "Bearer "+tok, "")
 		var w storeapi.Whoami
@@ -310,7 +317,7 @@ func TestListStartedBeforeBind(t *testing.T) {
 	logs := &syncBuf{}
 	c := &Config{
 		Listen: taken.Addr().String(),
-		Tokens: map[string]string{"alice": tokenhash.Hash(tokA)},
+		Tokens: map[string]string{"alice": tokenhash.Hash512(tokA)},
 		PersonalKeys: keycfg.Settings{
 			URL: l.URL(), CacheFile: filepath.Join(t.TempDir(), "keys.cache"), Refresh: time.Hour,
 		},
@@ -394,7 +401,7 @@ func TestPersonalKeysStatusRoute(t *testing.T) {
 		t.Errorf("pulled key on status: %d %+v", code, st.LocalTokens)
 	}
 	// No hash, key, name list or URL.
-	for _, leak := range []string{tokenhash.Hash(keyP1), tokenhash.Hash(tokA), keyP1, tokA, "carol", "dave", l.URL(), "keys.cache"} {
+	for _, leak := range []string{tokenhash.Hash512(keyP1), tokenhash.Hash512(tokA), keyP1, tokA, "carol", "dave", l.URL(), "keys.cache"} {
 		if strings.Contains(body, leak) {
 			t.Errorf("status body contains %q: %s", leak, body)
 		}
@@ -487,7 +494,7 @@ func TestPulledKeysNeverLogged(t *testing.T) {
 	}
 	for _, secret := range []string{
 		tokA, tokB, tokH, keyP1, keyP2, keyP3, keyOther, pullToken, "rotated-" + pullToken,
-		tokenhash.Hash(tokA), tokenhash.Hash(tokH), tokenhash.Hash(keyP1), tokenhash.Hash(keyP2), tokenhash.Hash(keyP3),
+		tokenhash.Hash512(tokA), tokenhash.Hash512(tokH), tokenhash.Hash512(keyP1), tokenhash.Hash512(keyP2), tokenhash.Hash512(keyP3),
 		"Authorization", "Bearer",
 	} {
 		if strings.Contains(out, secret) {
@@ -502,7 +509,7 @@ func TestPulledKeysNeverLogged(t *testing.T) {
 // unchanged, with the list off.
 func TestConfigWithoutPersonalKeysLoads(t *testing.T) {
 	f := newFixture(t)
-	f.hostTokens = "hv1: " + tokenhash.Hash(tokH) + "\n"
+	f.hostTokens = "hv1: " + tokenhash.Hash512(tokH) + "\n"
 	f.extra = "bucket: placeholder-bucket\ns3_endpoint: 127.0.0.1:9000\npath_prefix: /vmstore\n"
 	c := mustLoad(t, f)
 	p := c.PersonalKeys

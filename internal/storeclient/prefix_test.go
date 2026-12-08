@@ -50,8 +50,8 @@ func newPrefixedStore(t *testing.T) *prefixedStore {
 	c := &store.Config{
 		Listen:     "127.0.0.1:8095",
 		PathPrefix: "/vmstore",
-		Tokens:     map[string]string{"alice": tokenhash.Hash(tok)},
-		HostTokens: map[string]string{"hv1": tokenhash.Hash(hostTok)},
+		Tokens:     map[string]string{"alice": tokenhash.Hash512(tok)},
+		HostTokens: map[string]string{"hv1": tokenhash.Hash512(hostTok)},
 	}
 	h := store.NewServer(c, slog.New(slog.NewJSONHandler(io.Discard, nil)), store.Deps{Blob: blob.NewMemory(), DB: d}).Handler()
 	p := &prefixedStore{}

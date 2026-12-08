@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -42,13 +41,14 @@ waits for the approval. Anywhere else it files one request (or resumes the one
 already pending), prints the notice and exits 75; run it again after approving.
 A key the local service accepts stays where it is. A key the local service
 refuses (401 or 403) is moved aside (the token path plus ".refused") and a new
-request is filed. If that service cannot be reached, the file stays and the
-command fails.`,
+request is filed, once a request can be filed. With no request URL, or when
+that service cannot be reached, the file stays and the command fails.`,
 		Example: `  vmtool key request
   vmtool key request --json --role full
 
   Tip: with --json stdout is {"token_file": "...", "result": "present"} or
-  {"token_file": "...", "result": "stored", "name": "...", "role": "..."}.
+  {"token_file": "...", "result": "stored", "name": "...", "role": "..."}
+  (plus "replaced": true when a refused key was moved aside).
   Not in a terminal, a pending request is the error code key_pending (exit 75,
   the approval notice in message). The key is never printed.`,
 		Args: cobra.NoArgs,
@@ -57,97 +57,80 @@ command fails.`,
 			if err != nil {
 				return fail("bad_request", err)
 			}
-			key, rerr := config.ReadTokenFile(tokenPath)
-			switch {
-			case rerr == nil:
-				return e.requestOrKeep(cmd, role, tokenPath, key)
-			case !errors.Is(rerr, config.ErrNoTokenFile):
+			_, rerr := config.ReadTokenFile(tokenPath)
+			existed := rerr == nil
+			if rerr != nil && !errors.Is(rerr, config.ErrNoTokenFile) {
 				return fail("key_file", rerr)
 			}
-			return e.finishKeyRequest(cmd, role, false)
+			res, tokenPath, err := e.requestKey(cmd, role)
+			if err != nil {
+				var ge *gateError
+				switch {
+				case errors.Is(err, request.ErrNoProvider):
+					return fail("bad_request", errors.New("no key request URL: set server.url in config.yml, or pass --key-request-url or set VMTOOL_KEY_REQUEST_URL"))
+				case errors.As(err, &ge):
+					return fail("bad_request", err)
+				case strings.HasPrefix(err.Error(), "could not check the key at "):
+					return fail("key_check", err)
+				}
+				if lines, exit, code, ok := classifyKeyErr(err, tokenPath); ok {
+					return keyErr(lines, exit, code)
+				}
+				return fail("key_provider", err)
+			}
+			if existed && !res.Replaced {
+				if jsonMode(cmd) {
+					return emit(cmd, map[string]string{"token_file": tokenPath, "result": "present"})
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "a key is already at %s\n", tokenPath)
+				return nil
+			}
+			if jsonMode(cmd) {
+				return emit(cmd, keyStoredJSON{TokenFile: tokenPath, Result: "stored", Name: res.Name, Role: res.Role, Replaced: res.Replaced})
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "key stored at %s\n", tokenPath)
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&role, "role", keyRole, "the role to ask for")
 	return cmd
 }
 
-// requestOrKeep checks a key that is already in the token file. Accepted
-// (2xx or 404) leaves it. Refused (401 or 403) moves it aside once a request
-// URL is known, then files. Anything else leaves the file and fails.
-func (e *env) requestOrKeep(cmd *cobra.Command, role, tokenPath, key string) error {
-	cfg, err := e.loadConfig()
-	if err != nil {
-		return fail("bad_request", err)
-	}
-	status, err := localKeyCheck(cmdContext(cmd), cfg, key)
-	if err != nil {
-		return fail("key_check", fmt.Errorf("could not check the key at %s: %w", tokenPath, err))
-	}
-	result, detail := verdict(status)
-	switch result {
-	case "accepted":
-		if jsonMode(cmd) {
-			return emit(cmd, map[string]string{"token_file": tokenPath, "result": "present"})
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "a key is already at %s\n", tokenPath)
-		return nil
-	case "refused":
-		serviceURL, override, _, perr := e.keyRequestParams(cmd)
-		if perr != nil {
-			return fail("bad_request", perr)
-		}
-		if serviceURL == "" && override == "" {
-			return fail("bad_request", errors.New("no key request URL: set server.url in config.yml, or pass --key-request-url or set VMTOOL_KEY_REQUEST_URL"))
-		}
-		if err := moveRejectedToken(tokenPath); err != nil {
-			return fail("key_file", err)
-		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "the key at %s was refused; asking for a new one\n", tokenPath)
-		return e.finishKeyRequest(cmd, role, true)
-	default:
-		return fail("key_check", fmt.Errorf("could not check the key at %s: %s", tokenPath, detail))
-	}
+// keyStoredJSON is the --json body of a key request that stored a key.
+type keyStoredJSON struct {
+	TokenFile string `json:"token_file"`
+	Result    string `json:"result"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	Replaced  bool   `json:"replaced,omitempty"`
 }
 
-// finishKeyRequest files or resumes the request and reports the outcome.
-// replaced says the token file was just moved aside; ErrNoProvider puts it back.
-func (e *env) finishKeyRequest(cmd *cobra.Command, role string, replaced bool) error {
-	res, tokenPath, err := e.requestKey(cmd, role)
-	if err != nil {
-		if errors.Is(err, request.ErrNoProvider) {
-			if replaced {
-				restoreRejectedToken(tokenPath)
-			}
-			return fail("bad_request", errors.New("no key request URL: set server.url in config.yml, or pass --key-request-url or set VMTOOL_KEY_REQUEST_URL"))
+// acceptFileKey is Options.Accept for a key already in the token file.
+// The local service accepts 2xx and 404 (an old daemon 404s only after it
+// accepted the key) and refuses 401 and 403. A refusal is ErrRejected, so
+// keyclient moves the file once a request can be filed. Any other result
+// leaves the file.
+func (e *env) acceptFileKey(cmd *cobra.Command, tokenPath string) func(context.Context, string) error {
+	return func(ctx context.Context, token string) error {
+		cfg, err := e.loadConfig()
+		if err != nil {
+			return err
 		}
-		if lines, exit, code, ok := classifyKeyErr(err, tokenPath); ok {
-			return keyErr(lines, exit, code)
+		status, err := localKeyCheck(ctx, cfg, token)
+		if err != nil {
+			return fmt.Errorf("could not check the key at %s: %w", tokenPath, err)
 		}
-		return fail("key_provider", err)
+		result, detail := verdict(status)
+		switch result {
+		case "accepted":
+			return nil
+		case "refused":
+			fmt.Fprintf(cmd.ErrOrStderr(), "the key at %s was refused; asking for a new one\n", tokenPath)
+			return request.ErrRejected
+		default:
+			return fmt.Errorf("could not check the key at %s: %s", tokenPath, detail)
+		}
 	}
-	if jsonMode(cmd) {
-		return emit(cmd, map[string]string{"token_file": tokenPath, "result": "stored", "name": res.Name, "role": res.Role})
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "key stored at %s\n", tokenPath)
-	return nil
-}
-
-// moveRejectedToken renames the token file to the same path plus ".refused".
-// A file already at the destination is removed first.
-func moveRejectedToken(tokenPath string) error {
-	dest := tokenPath + ".refused"
-	if err := os.Remove(dest); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cannot move the rejected token aside: %w", err)
-	}
-	if err := os.Rename(tokenPath, dest); err != nil {
-		return fmt.Errorf("cannot move the rejected token aside: %w", err)
-	}
-	return nil
-}
-
-// restoreRejectedToken puts a moved token back when a request could not be filed.
-func restoreRejectedToken(tokenPath string) {
-	_ = os.Rename(tokenPath+".refused", tokenPath)
 }
 
 type keyPendingJSON struct {

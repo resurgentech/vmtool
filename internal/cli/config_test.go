@@ -45,7 +45,8 @@ func TestConfigWriteCreates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Name != "jetfire" || c.Role != config.RoleHypervisor || c.Listen != "0.0.0.0:9473" ||
-		c.TLSCert != "tls/a.crt" || c.TLSKey != "tls/a.key" || c.TokenSHA256 != config.Hash("tok-123") {
+		c.TLSCert != "tls/a.crt" || c.TLSKey != "tls/a.key" || c.TokenSHA256 != config.Hash("tok-123") ||
+		c.TokenSHA512 != config.Hash512("tok-123") {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -69,7 +70,7 @@ func TestConfigWritePreserves(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Hosts["veritech01"].Address != "v.labtwo" || c.Listen != "127.0.0.1:1111" ||
-		c.Name != "jetfire" || c.TokenSHA256 != config.Hash("newtok") {
+		c.Name != "jetfire" || c.TokenSHA256 != config.Hash("newtok") || c.TokenSHA512 != config.Hash512("newtok") {
 		t.Fatalf("%+v", c)
 	}
 	st, _ := os.Stat(filepath.Join(dir, "config.yml"))
@@ -88,7 +89,7 @@ func TestConfigWriteTokenStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.TokenSHA256 != config.Hash("piped-tok") {
+	if c.TokenSHA256 != config.Hash("piped-tok") || c.TokenSHA512 != config.Hash512("piped-tok") {
 		t.Fatal("hash not from stdin")
 	}
 }

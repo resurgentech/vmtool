@@ -18,7 +18,7 @@ import (
 
 func keyRequestServer(t *testing.T, requestURL string) *httptest.Server {
 	t.Helper()
-	cfg := &config.Config{Name: "hv1", Role: config.RoleHypervisor, TokenSHA256: config.Hash(testToken)}
+	cfg := &config.Config{Name: "hv1", Role: config.RoleHypervisor, TokenSHA256: config.Hash(testToken), TokenSHA512: config.Hash512(testToken)}
 	cfg.PersonalKeys.RequestURL = requestURL
 	ts := httptest.NewServer((&Server{Config: cfg}).Handler())
 	t.Cleanup(ts.Close)

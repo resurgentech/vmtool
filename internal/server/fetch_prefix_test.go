@@ -34,7 +34,7 @@ func TestFetchImageRealStoreUnderPathPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	cfg := &store.Config{Listen: "127.0.0.1:8095", PathPrefix: "/vmstore", Tokens: map[string]string{"alice": tokenhash.Hash(userTok)}}
+	cfg := &store.Config{Listen: "127.0.0.1:8095", PathPrefix: "/vmstore", Tokens: map[string]string{"alice": tokenhash.Hash512(userTok)}}
 	real := store.NewServer(cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), store.Deps{Blob: blob.NewMemory(), DB: d}).Handler()
 	s := newTestStore(t, real.ServeHTTP)
 

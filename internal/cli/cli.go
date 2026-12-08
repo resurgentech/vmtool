@@ -160,7 +160,7 @@ func (e *env) loadConfig() (*config.Config, error) {
 }
 
 // serverGate is the gate for `vmtool server`: a valid config.yml with
-// token_sha256, but no local token. A hypervisor holds only the hash (deploy
+// token_sha512, but no local token. A hypervisor holds only the hash (deploy
 // writes config.yml with --token-stdin and stores no plain token), and the
 // server checks the bearer token of every request it serves against the hash.
 // The server itself further requires tls_cert and tls_key.
@@ -169,8 +169,8 @@ func (e *env) serverGate() error {
 	if err != nil {
 		return err
 	}
-	if cfg.TokenSHA256 == "" {
-		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s has no token_sha256; run 'just install' (or 'just deploy <host>' on a hypervisor)",
+	if cfg.TokenSHA512 == "" {
+		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s has no token_sha512; run 'just install' (or 'just deploy <host>' on a hypervisor)",
 			config.FileName)}
 	}
 	e.cfg = cfg
@@ -213,9 +213,9 @@ func newRootCmd(e *env) *cobra.Command {
 
 Every command except help, completion, 'config write' and 'key' needs
 config.yml in the working directory and a key: VMTOOL_TOKEN (environment, else
-.env) matching its token_sha256, or else the key in the token file, which the
+.env) matching its token_sha512, or else the key in the token file, which the
 local service (vmtool.service) must accept. 'server' needs config.yml with
-token_sha256 but no local token; it checks the bearer token of every request
+token_sha512 but no local token; it checks the bearer token of every request
 instead. 'config write' only ever uses VMTOOL_TOKEN (or --token-stdin).
 
 Agent tips:
@@ -1909,9 +1909,9 @@ func serverCmd(e *env) *cobra.Command {
 		Use:   "server",
 		Short: "Start the REST API server",
 		Long: `Start the vmtool REST API over HTTPS, reading config.yml from the working
-directory. config.yml must set tls_cert, tls_key and token_sha256. Every route
+directory. config.yml must set tls_cert, tls_key and token_sha512. Every route
 except GET /, /openapi.yaml and /openapi.json needs
-"Authorization: Bearer <token>" (checked against token_sha256). Listen
+"Authorization: Bearer <token>" (checked against token_sha512). Listen
 address: --listen if given, else config.yml listen, else 127.0.0.1:9473.`,
 		Example: `  vmtool server
   vmtool server --listen 127.0.0.1:9473`,

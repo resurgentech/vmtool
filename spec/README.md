@@ -50,13 +50,13 @@ The server derives the exempt routes from the embedded spec at startup
 (`internal/server/auth.go`), not from a hand-written list: an operation is
 public only if its effective `security` is empty. Every other request,
 including unknown paths, gets `401` with `WWW-Authenticate: Bearer` unless it
-carries exactly one `Authorization: Bearer <token>` whose SHA-256 matches
-`token_sha256` in `config.yml` (constant-time compare). The check runs before
+carries exactly one `Authorization: Bearer <token>` whose SHA-512 matches
+`token_sha512` in `config.yml` (constant-time compare). The check runs before
 the body is read or any handler runs. Neither the header nor the token is
 logged. `TestAuthEveryOperation` walks every operation in the spec.
 
 `vmtool server` serves HTTPS only (TLS 1.2+), on loopback too: it refuses to
-start unless `config.yml` sets `token_sha256`, `tls_cert` and `tls_key`. There
+start unless `config.yml` sets `token_sha512`, `tls_cert` and `tls_key`. There
 is no plain-HTTP or unauthenticated mode. ALPN offers only `http/1.1`.
 
 `GET /v1/hosts/{host}/vms/{name}/tunnel` (`openVMTunnel`) is the one operation
@@ -290,12 +290,12 @@ no trailing `/`; the store refuses to start with any other, naming
 need only the address with the path.
 
 **Auth.** Every route needs `Authorization: Bearer <token>` except `GET
-/version` and `GET /v1/key-request` (1.5.0). The store holds a SHA-256 per named caller (`tokens.yaml`), never a
+/version` and `GET /v1/key-request` (1.5.0). The store holds a SHA-512 per named caller (`tokens.yaml`), never a
 token, and logs requests by caller name; it logs no token, ticket, credential
 or request body. One more scheme exists, `Authorization: Ticket <t>`, accepted
 on exactly `GET /v1/images/{name}/blob`; on any other route it is 401, like a
 bad token. **A store token opens every guest's credentials.** A **host
-token** is a limited bearer token, one per host, kept as `{host: sha256}` in
+token** is a limited bearer token, one per host, kept as `{host: sha512}` in
 `host_tokens.yaml` (0600; `host_tokens_file` in the store's config; a missing
 file means none). It is accepted only on `GET /v1/whoami` (answers
 `host/<host>`, kind `host`), `PUT /v1/hosts/{host}/inventory` and
@@ -310,10 +310,13 @@ key list (the same `keylist` source the daemon uses). The bearer order in
 tokens, where a match is final (an allowed route answers the host, any other
 route is 401) and the list is not consulted, so a known host token causes no
 pull; then the list, where only a token that matched neither is looked up
-(one conditional pull on a miss). An entry whose name or hash is in
+(one conditional pull on a miss). An entry whose name is in
 `tokens.yaml` or `host_tokens.yaml` is skipped, and only the role `full` is
-accepted. A pulled key is a user caller named by its key name (no `/`, so never
-a host); `whoami` answers that name and kind `user`. `getKeyRequestDiscovery`
+accepted. An entry whose SHA-512 is one of those stored hashes is skipped
+too. Presenting those bytes still authenticates as the local token, which is
+checked first. A pulled key is a
+user caller named by its key name (no `/`, so never a host); `whoami` answers
+that name and kind `user`. `getKeyRequestDiscovery`
 (`GET /v1/key-request`, public, `security: []`) answers `200 {request_url}`
 from `personal_keys.request_url`, else 404. `getPersonalKeys`
 (`GET /v1/personal-keys`, user callers; a host token is 401) answers 200 with
@@ -597,9 +600,9 @@ the daemon accepts, whether or not `personal_keys.url` is set: `enabled`, then
 `origin`, `entries`, `age_seconds`, `list_time`, `last_success`, `last_error`
 (non-printables replaced, cut to 200 characters) and `cache_failing` when a key
 list is configured, and always `local_token` (`LocalTokenUse`: `count` of the
-requests `token_sha256` authenticated since the process started, and `last_used`).
+requests `token_sha512` authenticated since the process started, and `last_used`).
 It never holds a hash, a key name or the list's URL. The daemon authenticates a
-bearer token against `token_sha256` first, then against the pulled list; both are
+bearer token against `token_sha512` first, then against the pulled list; both are
 the same `bearerAuth` scheme, so no operation changed.
 
 A breaking change bumps the major version in `info.version` and the path
