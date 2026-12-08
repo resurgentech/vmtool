@@ -388,6 +388,17 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		emit(in, "start", "error", err.Error(), "")
 		return nil, wrap("create", err)
 	}
+	// The comment and origin go to the store as soon as the domain exists, so a
+	// client that dies during the address wait still leaves a VM that names its
+	// maker. Later calls record only if this one had no UUID yet.
+	noted := false
+	record := func(uuid string) {
+		if noted || uuid == "" {
+			return
+		}
+		noted = true
+		s.recordNotes(ctx, m, notes, uuid)
+	}
 	// The extra cards go in while the VM is shut off, each with its reservation
 	// made first, so names and addresses exist from the first boot. A failure
 	// takes back the cards already made (and their reservations) and leaves the
@@ -396,10 +407,9 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 	// The reservations carry the VM's UUID (store mode), which the host gave the
 	// domain at Define.
 	cardUUID := ""
-	if len(in.Networks) > 0 && s.storeMode(ctx) {
-		if info, ierr := m.Info(cfg.Name); ierr == nil && info != nil {
-			cardUUID = info.UUID
-		}
+	if info, ierr := m.Info(cfg.Name); ierr == nil && info != nil {
+		cardUUID = info.UUID
+		record(info.UUID)
 	}
 	for _, r := range in.Networks {
 		emit(in, "network", "start", "attaching a card on network "+r.Network, "")
@@ -419,6 +429,12 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 	}
 	if err := m.Start(cfg.Name); err != nil {
 		emit(in, "start", "error", err.Error(), "")
+		// The domain was just defined by this create and never became a running
+		// guest. Remove it, and its volume, instead of leaving a shut-off VM
+		// with nothing to retry against.
+		if derr := s.DeleteVM(ctx, m, ref, in.Noclone); derr != nil {
+			err = fmt.Errorf("%w; and removing %s failed: %v", err, ref, derr)
+		}
 		return nil, wrap("create", err)
 	}
 	emit(in, "start", "done", "started", "")
@@ -431,7 +447,7 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 			emit(in, "write_inventory", "error", err.Error(), "")
 			info, _ := m.Info(cfg.Name) // best effort: the domain exists
 			if info != nil {
-				s.recordNotes(ctx, m, notes, info.UUID)
+				record(info.UUID)
 			}
 			return info, wrap("create", err)
 		}
@@ -447,7 +463,7 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		if err != nil {
 			return nil, wrap("create", err)
 		}
-		s.recordNotes(ctx, m, notes, info.UUID)
+		record(info.UUID)
 		return info, nil
 	}
 
@@ -458,7 +474,7 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 	if infoErr != nil {
 		return nil, wrap("create", infoErr)
 	}
-	s.recordNotes(ctx, m, notes, info.UUID)
+	record(info.UUID)
 	if ipErr != nil {
 		// The VM stays defined and running; the caller decides.
 		err := fmt.Errorf("%s got no address within %s (%w); the VM exists and is running: delete it, or create with --no-wait for a guest whose address vmtool cannot see", ref, ipTimeout, ipErr)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
@@ -20,7 +21,8 @@ import (
 // volumes are handled here, through the root helper (vmtool.Thin).
 //
 // The rule that keeps this safe: the only volumes ever removed are
-//   - a volume tagged vmtool_vol, named for the VM being deleted (Delete);
+//   - a volume tagged vmtool_vol, named for the VM being deleted (Delete),
+//     including when the domain is already gone;
 //   - the volume this same call has just made and failed to finish (a failed
 //     template build, a failed extend);
 //   - the vmtool_building volumes a restarted daemon finds (CleanThinBuilding).
@@ -483,11 +485,39 @@ func ownedBy(lv, name string) bool {
 	return true
 }
 
+// A thin volume is sometimes still open for a moment after the domain is
+// gone: qemu or udev has not released it, and the helper refuses with
+// "open (in use)". A few short tries cover that. Any other error returns
+// at once.
+var (
+	thinRemoveAttempts = 8
+	thinRemovePause    = 200 * time.Millisecond
+)
+
+func retryWhileOpen(remove func() error) error {
+	var err error
+	for i := 0; i < thinRemoveAttempts; i++ {
+		err = remove()
+		if err == nil || !strings.Contains(err.Error(), "open (in use)") {
+			return err
+		}
+		if i+1 < thinRemoveAttempts {
+			time.Sleep(thinRemovePause)
+		}
+	}
+	return err
+}
+
 // Delete is the inner Delete, then (unless noclone) the removal of the VM's
 // thin disks: those of its block disks that are vmtool_vol volumes of a vmtool
 // thin pool and named for the VM. libvirt does not know them, so its Delete
 // leaves them. A template, a building volume, an untagged or thick LV, or a
 // volume named for another VM is left, silently, as "not ours".
+//
+// When the domain is already gone, the disk list went with it. The volumes
+// named for the VM are removed instead: the boot volume <vm> and the add-disk
+// volumes <vm>-N, still only vmtool_vol. A volume a remaining domain uses is
+// left, so a VM named <vm>-N keeps its boot disk. --noclone removes nothing.
 func (t ThinPools) Delete(name string, noclone bool) error {
 	bp, ok := t.Manager.(blockDiskPather)
 	if noclone || t.Thin == nil || !ok {
@@ -495,6 +525,9 @@ func (t ThinPools) Delete(name string, noclone bool) error {
 	}
 	paths, perr := bp.BlockDiskPaths(name)
 	if err := t.Manager.Delete(name, noclone); err != nil {
+		if vmtool.IsNotFound(err) {
+			return t.removeLeftoverVolumes(name, err)
+		}
 		return err
 	}
 	if perr != nil {
@@ -525,7 +558,7 @@ func (t ThinPools) Delete(name string, noclone bool) error {
 		if !found || v.Kind != vmtool.ThinKindVol { // exactly the vmtool_vol tag
 			continue
 		}
-		if err := t.Thin.Remove(vg, lv); err != nil {
+		if err := retryWhileOpen(func() error { return t.Thin.Remove(vg, lv) }); err != nil {
 			failed = append(failed, fmt.Sprintf("%s/%s: %v", vg, lv, err))
 		}
 	}
@@ -533,6 +566,80 @@ func (t ThinPools) Delete(name string, noclone bool) error {
 		return fmt.Errorf("VM %s is already deleted, but removing its thin volume failed: %s", name, strings.Join(failed, "; "))
 	}
 	return nil
+}
+
+// removeLeftoverVolumes removes vmtool_vol volumes named for a VM whose
+// domain is already gone. gone is that not-found error, returned when there
+// is nothing of the VM's to remove, or when the volume list or the other
+// domains' disks cannot be read: a volume is not removed on a guess.
+func (t ThinPools) removeLeftoverVolumes(name string, gone error) error {
+	_, vols, err := t.Thin.Report()
+	if err != nil {
+		t.log().Warn("VM already gone; its thin volumes could not be listed and were left", "vm", name, "err", err)
+		return gone
+	}
+	var mine []vmtool.ThinVolume
+	for _, v := range vols {
+		if v.Kind == vmtool.ThinKindVol && ownedBy(v.Name, name) {
+			mine = append(mine, v)
+		}
+	}
+	if len(mine) == 0 {
+		return gone
+	}
+	inUse, err := t.volumesInUse()
+	if err != nil {
+		t.log().Warn("VM already gone; its thin volumes were left because other domains' disks could not be read", "vm", name, "err", err)
+		return gone
+	}
+	var failed []string
+	removed := false
+	for _, v := range mine {
+		if inUse[v.VG+"/"+v.Name] {
+			t.log().Warn("left a thin volume a domain still uses", "vm", name, "volume", v.VG+"/"+v.Name)
+			continue
+		}
+		if err := retryWhileOpen(func() error { return t.Thin.Remove(v.VG, v.Name) }); err != nil {
+			failed = append(failed, fmt.Sprintf("%s/%s: %v", v.VG, v.Name, err))
+			continue
+		}
+		removed = true
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("VM %s is already deleted, but removing its thin volume failed: %s", name, strings.Join(failed, "; "))
+	}
+	if !removed {
+		return gone
+	}
+	return nil
+}
+
+// volumesInUse is vg/lv for every block disk of a remaining domain.
+func (t ThinPools) volumesInUse() (map[string]bool, error) {
+	vms, err := t.Manager.List()
+	if err != nil {
+		return nil, err
+	}
+	bp, ok := t.Manager.(blockDiskPather)
+	if !ok {
+		return nil, errors.New("domain disks are not readable")
+	}
+	used := map[string]bool{}
+	for _, vm := range vms {
+		paths, err := bp.BlockDiskPaths(vm.Name)
+		if err != nil {
+			if vmtool.IsNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		for _, p := range paths {
+			if vg, lv, ok := vmtool.ParseThinDevPath(p); ok {
+				used[vg+"/"+lv] = true
+			}
+		}
+	}
+	return used, nil
 }
 
 // ---- resize and create volume ----

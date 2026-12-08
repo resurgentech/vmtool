@@ -101,6 +101,9 @@ func TestNetCreateRefusals(t *testing.T) {
 	if r.err == nil || !strings.Contains(r.err.Error(), "already exists") {
 		t.Errorf("taken: %v", r.err)
 	}
+	if strings.Contains(r.errOut, "Usage:") {
+		t.Errorf("a real error printed the help:\n%s", r.errOut)
+	}
 	r = runGate(t, dir, netKeep, "net", "create", "nosuch", "net1")
 	if !errors.Is(r.err, hosts.ErrUnknownHost) {
 		t.Errorf("unknown host: %v", r.err)

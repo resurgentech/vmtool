@@ -390,6 +390,26 @@ type deleteOKVMs struct{ *goneVMs }
 
 func (d *deleteOKVMs) Delete(string, bool) error { return nil }
 
+// disksGone is a host whose domain is already gone and whose Delete removed
+// the leftover volumes.
+type disksGone struct{ *goneVMs }
+
+func (d *disksGone) Delete(string, bool) error { return nil }
+
+func TestDeleteLeftoverVolumesDelistsByName(t *testing.T) {
+	f := newInvStore(t)
+	svc, notes := dlService(t, f)
+	if err := svc.DeleteVM(context.Background(), &disksGone{&goneVMs{}}, dlRef, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.invCalls(); len(got) != 1 || got[0] != "POST /v1/inventory/hv1/vm1/delist" {
+		t.Errorf("store calls %q, want one delist", got)
+	}
+	if len(notes.list) != 0 {
+		t.Errorf("notes %q", notes.list)
+	}
+}
+
 func TestDeleteIgnoresAnUnknownRow(t *testing.T) {
 	f := newInvStore(t)
 	f.rowExists = false

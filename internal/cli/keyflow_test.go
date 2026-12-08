@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -144,7 +145,7 @@ func TestGateTokenFileKeyRefused(t *testing.T) {
 	if len(c.ran) != 0 || !isGateErr(c.err) || c.code != 1 {
 		t.Fatalf("err %v ran %v", c.err, c.ran)
 	}
-	for _, w := range []string{r.tokenPath, "vmtool key status"} {
+	for _, w := range []string{r.tokenPath, "vmtool key request"} {
 		if !strings.Contains(c.err.Error(), w) {
 			t.Errorf("message lacks %q: %v", w, c.err)
 		}
@@ -404,13 +405,86 @@ func TestKeyRequestCommand(t *testing.T) {
 		t.Errorf("filed %+v", f)
 	}
 	keyNoSecrets(t, r, c)
+	// The first request needed no config.yml. The stored key is checked with
+	// the local service, which needs one. The rig's check accepts the provider key.
+	if err := os.WriteFile(filepath.Join(r.dir, config.FileName), []byte("token_sha256: "+config.Hash(gateToken)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	c = runContract(t, r.dir, "vmtool key request", "key", "request")
 	if c.code != 0 || !strings.Contains(c.out, "a key is already at "+r.tokenPath) {
-		t.Errorf("present: exit %d out %q", c.code, c.out)
+		t.Errorf("present: exit %d out %q err %q", c.code, c.out, c.errOut)
 	}
 	c = runContract(t, r.dir, "vmtool key request", "--json", "key", "request")
 	if !strings.Contains(c.out, `"present"`) {
-		t.Errorf("present json: %q", c.out)
+		t.Errorf("present json: %q err %q", c.out, c.errOut)
+	}
+}
+
+// A stored key the local service refuses is moved aside and a new request is filed.
+func TestKeyRequestReplacesARejectedKey(t *testing.T) {
+	r := newKeyRig(t, "")
+	const old = "old-rejected-key"
+	r.putKey(t, old, 0o600)
+	r.prov.Script(keyclienttest.Pending())
+	c := runContract(t, r.dir, "vmtool key request", "key", "request")
+	if c.code != 75 {
+		t.Fatalf("exit %d out %q err %q", c.code, c.out, c.errOut)
+	}
+	if !strings.Contains(c.errOut, "was refused") {
+		t.Fatalf("stderr %q", c.errOut)
+	}
+	if _, err := os.Stat(r.tokenPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("token file: %v", err)
+	}
+	b, err := os.ReadFile(r.tokenPath + ".refused")
+	if err != nil || strings.TrimSpace(string(b)) != old {
+		t.Fatal("rejected key was not kept aside")
+	}
+	if len(r.prov.Filed()) != 1 {
+		t.Fatalf("filed %d", len(r.prov.Filed()))
+	}
+	keyNoSecrets(t, r, c)
+}
+
+// A check that cannot reach the service leaves the file and files nothing.
+func TestKeyRequestUnreachableLeavesTheKey(t *testing.T) {
+	r := newKeyRig(t, "")
+	r.putKey(t, r.prov.Key(), 0o600)
+	localKeyCheck = func(context.Context, *config.Config, string) (int, error) {
+		return 0, errors.New("down")
+	}
+	c := runContract(t, r.dir, "vmtool key request", "key", "request")
+	if c.code == 0 || strings.Contains(c.out, "already at") {
+		t.Fatalf("exit %d out %q err %q", c.code, c.out, c.errOut)
+	}
+	if _, err := os.Stat(r.tokenPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(r.tokenPath + ".refused"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused file: %v", err)
+	}
+	if len(r.prov.Filed()) != 0 {
+		t.Fatal("filed a request")
+	}
+}
+
+// With no request URL, a refused key stays in the token file.
+func TestKeyRequestRefusedWithoutURLLeavesTheKey(t *testing.T) {
+	r := newKeyRig(t, "")
+	t.Setenv("VMTOOL_KEY_REQUEST_URL", "")
+	r.putKey(t, "old-rejected-key", 0o600)
+	c := runContract(t, r.dir, "vmtool key request", "key", "request")
+	if c.code == 0 {
+		t.Fatal("request succeeded with no URL")
+	}
+	if _, err := os.Stat(r.tokenPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(r.tokenPath + ".refused"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused file: %v", err)
+	}
+	if len(r.prov.Filed()) != 0 {
+		t.Fatal("filed a request")
 	}
 }
 

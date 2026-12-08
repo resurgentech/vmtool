@@ -993,8 +993,9 @@ card and nothing else.
   detach never removes a card that is not on a vmtool network, so the VM's own
   NAT card is safe. An omitted `mac` is `52:54:00` plus three random bytes that
   no VM on the host and no reservation uses; an omitted `ip` is the lowest free
-  address of the DHCP range (.100 to .200) that no reservation and no lease
-  holds. An `ip` given is `400` outside the subnet (or the network or broadcast
+  address of the DHCP range (.100 to .200) that no reservation holds and no
+  lease holds, except an infinite lease whose MAC has no reservation (the row
+  detach and delete leave in dnsmasq's lease list). An `ip` given is `400` outside the subnet (or the network or broadcast
   address) and `409` when it is the gateway or already held; a `mac` or a VM
   name the network already has is `409`. The reservation carries the VM's name
   (`_` becomes `-`), so `vm` and `vm.<domain>` resolve on the network from the

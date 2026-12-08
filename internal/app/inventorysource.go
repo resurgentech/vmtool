@@ -117,3 +117,20 @@ func (s *Service) dropInventoryRow(ctx context.Context, ref VMRef, uuid string, 
 	}
 	note(fmt.Sprintf("%s: the store could not be reached; its inventory row for %s was not removed", s.Store.Host(), ref))
 }
+
+// delistNamed marks the store's live row for ref gone, by host and name.
+// A delete whose domain is already gone has no UUID to remove the row by.
+// A row the store does not have is fine. A store that cannot be reached gets
+// one line. note may be nil.
+func (s *Service) delistNamed(ctx context.Context, ref VMRef, note noteFunc) {
+	if !s.storeMode(ctx) {
+		return
+	}
+	cctx, cancel := s.credCtx(ctx)
+	defer cancel()
+	_, err := s.Store.InventoryFor(ctx).Delist(cctx, ref.Host, ref.Name)
+	if err == nil || errors.Is(err, storeclient.ErrNotFound) || note == nil {
+		return
+	}
+	note(fmt.Sprintf("%s: the store could not be reached; its inventory row for %s was not removed", s.Store.Host(), ref))
+}

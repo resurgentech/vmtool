@@ -233,7 +233,7 @@ func (e *env) checkFileKey(ctx context.Context, cfg *config.Config, key string, 
 		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: %s does not match token_sha256 in %s and the local service did not accept it either; run 'just token-fetch', or 'just install' after 'just token'",
 			config.TokenEnv, config.FileName)}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: the key in %s was not accepted by vmtool.service; run 'vmtool key status' to see where your key comes from, and 'vmtool key check' to see who accepts it", tokenPath)}
+		return &gateError{err: config.ErrTokenMismatch, msg: fmt.Sprintf("vmtool: the key in %s was not accepted by vmtool.service; run 'vmtool key request' to ask for another", tokenPath)}
 	}
 	return &gateError{err: fmt.Errorf("HTTP %d", status), msg: fmt.Sprintf("vmtool.service at %s answered HTTP %d to the key check", localAddr(cfg), status)}
 }

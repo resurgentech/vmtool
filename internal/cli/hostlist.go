@@ -215,21 +215,27 @@ func storeObject(st app.StoreStatus) *storeRowJSON {
 
 func hostsCmd(e *env) *cobra.Command {
 	return &cobra.Command{
-		Use:   "hosts",
-		Short: "Show every host: address, reachability, API version, certificate days left",
-		Long: `Probe this host and every configured host (GET /version over TLS, 5 s timeout,
-concurrently) and print name, address, whether it answered, the API version it
-reports (informational, never compared) and the days left on the certificate it presented. A warning line
-follows for each certificate with fewer than 30 days left. A network home (hosts:
-vms: false) is written "<host> (network home)".`,
+		Use:   "hosts [host]...",
+		Short: "Show hosts: address, reachability, API version, certificate days left",
+		Long: `Probe this host and every configured host, or only the hosts named
+(GET /version over TLS, 5 s timeout, concurrently) and print name, address,
+whether it answered, the API version it reports (informational, never compared)
+and the days left on the certificate it presented. A warning line follows for
+each certificate with fewer than 30 days left. A network home (hosts: vms:
+false) is written "<host> (network home)". An unknown name is an error and
+nothing is probed.`,
 		Example: `  vmtool hosts
+  vmtool hosts hv1
   vmtool hosts --json
 
   Tip: with --json stdout is {"hosts", "store"} (store only when one is
   configured); certificate warnings go to stderr.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			st := e.resolver().Status(cmd.Context(), app.ListTimeout)
+		Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := e.resolver().StatusNamed(cmd.Context(), app.ListTimeout, args)
+			if err != nil {
+				return err
+			}
 			if jsonMode(cmd) {
 				obj, warnings := hostsObject(st, nowFn())
 				for _, w := range warnings {

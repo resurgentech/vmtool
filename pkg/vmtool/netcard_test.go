@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The cards of V2: a second <interface> with a MAC vmtool chose, and the DHCP
@@ -235,6 +236,27 @@ func TestPlanReservation(t *testing.T) {
 			t.Errorf("mac: err = %v", err)
 		}
 	})
+}
+
+func TestHeldLeaseIPs(t *testing.T) {
+	res := []Reservation{{MAC: "52:54:00:00:00:01", IP: "10.77.1.10"}}
+	epoch := time.Unix(0, 0)
+	later := time.Unix(2_000_000_000, 0)
+	got := HeldLeaseIPs(res, []LeaseHold{
+		{MAC: "52:54:00:00:00:01", IP: "10.77.1.10", Expiry: epoch},  // live reservation
+		{MAC: "52:54:00:00:00:09", IP: "10.77.1.22", Expiry: epoch},  // leftover after detach
+		{MAC: "52:54:00:00:00:08", IP: "10.77.1.120", Expiry: later}, // a lease that expires
+	})
+	if strings.Join(got, ",") != "10.77.1.10,10.77.1.120" {
+		t.Fatalf("held %q", got)
+	}
+	// The leftover does not block asking for that address again.
+	if _, err := PlanReservation(v1Net(), "vm3", "52:54:00:00:00:0a", "10.77.1.22", got); err != nil {
+		t.Fatalf("leftover lease still held: %v", err)
+	}
+	if _, err := PlanReservation(v1Net(), "vm3", "52:54:00:00:00:0a", "10.77.1.120", got); !errors.Is(err, ErrAddressTaken) {
+		t.Fatalf("expiring lease: %v", err)
+	}
 }
 
 const domainWithTwoCards = `<domain type='kvm'>

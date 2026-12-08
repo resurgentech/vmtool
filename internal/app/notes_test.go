@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -354,6 +355,25 @@ func TestCreateStoreFailsAfterDefine(t *testing.T) {
 		if !seen {
 			t.Errorf("%d: the line is not on the progress stream: %+v", code, evs)
 		}
+	}
+}
+
+// A start that fails removes the domain this create just defined. The comment
+// was already written, because that happens at define, before the start.
+func TestCreateStartFailureDeletesTheVM(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st := newNotesStore(t)
+	m := &uefiVMs{createVMs: createVMs{uuid: stUUID, startErr: errors.New("cannot allocate memory")}}
+	err := notesCreate(t, st, m, CreateVMInput{Comment: "placeholder comment"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "cannot allocate memory") {
+		t.Fatalf("err %v", err)
+	}
+	if len(m.deleted) != 1 || m.deleted[0] != "vm1" {
+		t.Fatalf("deleted %q, want the VM removed", m.deleted)
+	}
+	puts, bodies := st.writes()
+	if len(puts) != 1 || bodies[0].Comment == nil || *bodies[0].Comment != "placeholder comment" {
+		t.Fatalf("notes writes %q %+v, want the comment recorded before the start", puts, bodies)
 	}
 }
 

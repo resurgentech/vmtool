@@ -945,9 +945,12 @@ request URL is found at `server.url` (the store tells a client where to ask), or
 
 None of these prompts; all take `--json`, and none needs the token gate.
 
-- `vmtool key request [--role R]` files or resumes a request and stores the key. With a key already in the token
-  file it says "a key is already at <path>" (`{"token_file", "result": "present"}`). It needs no `config.yml` when
-  `--key-request-url` (or the variable) gives the URL; else `server.url`.
+- `vmtool key request [--role R]` files or resumes a request and stores the key. A key the local service accepts
+  stays put: "a key is already at <path>" (`{"token_file", "result": "present"}`). A key that service refuses
+  (401 or 403) is moved to `<path>.refused` and a new request is filed. If the service cannot be reached, the
+  file stays and the command fails. With no key yet it needs no `config.yml` when `--key-request-url` (or the
+  variable) gives the URL; else `server.url`. A key already in the file is checked with the local service, which
+  needs `config.yml`.
 - `vmtool key status` is read-only and offline: the token file's path and whether it is present, absent or
   refused; which source a daemon call and a store call would use now (`env`, `.env`, `file` or `none`; never a value);
   and the pending request (where to approve it, the code, when it expires).
@@ -978,12 +981,16 @@ None of these prompts; all take `--json`, and none needs the token gate.
 ./vmtool exec hv1/web -- sh -c 'echo hi | wc -c'    # shell features: run a shell; prints 3
 ./vmtool exec hv1/web -- sh -c 'cat > /p/.env' < .env   # the CLI passes your stdin through
 ./vmtool exec -t hv1/web -- top                     # -t: a live terminal (ssh -tt), like docker exec -it
+# exec holds that SSH session until the command exits. A command that must
+# outlive the session is started detached on the guest; ssh web.hv1.vmtool
+# goes through vmtool tunnel (vmtool ssh-config).
 # REST: POST /v1/hosts/{h}/vms/{n}/exec and /v1/metal/{n}/exec take an optional
 # "stdin" string (API 2.1.0): text written to the command's stdin, then closed.
 # Never logged, never in an error or on a command line; bounded by the 1 MiB body limit.
 ./vmtool list                                           # every host (5 s each; a dead host is an ERROR row)
 ./vmtool list hv1                                   # one host
-./vmtool hosts                                          # reachability, API version, cert days left
+./vmtool hosts                                          # every host: reachability, API version, cert days left
+./vmtool hosts hv1                                      # one host
 ./vmtool delete <host>/<name>
 ./vmtool delete hv1/scratch --noclone               # undefine only, keep the disk
 ./vmtool server                                         # HTTPS REST on 127.0.0.1:9473; GET / is Swagger UI
@@ -2069,6 +2076,10 @@ any more. The block runs `vmtool tunnel %n` in vmtool's working directory
 (`vmtool tunnel` takes `host/vm` too) and needs a key there, found as any
 command finds one ([The client's key](#the-clients-key)). It uses `%n`
 because ssh lowercases `%h`.
+
+`vmtool exec` is one command over this same tunnel, and it holds the session
+until the command exits. A command that must keep running if the session
+drops is started detached on the guest, from `ssh web.hv1.vmtool`.
 
 ### Console (WebSocket)
 

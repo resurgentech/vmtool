@@ -392,6 +392,45 @@ func (r *Resolver) Status(ctx context.Context, timeout time.Duration) []app.Host
 	return append(out, probed...)
 }
 
+// StatusNamed is Status limited to names, in the caller's order. No names is
+// Status. Each name is checked first: a name this resolver does not serve is
+// ErrUnknownHost and nothing is probed. The local row, when this machine is
+// not itself a listed daemon, is not probed.
+func (r *Resolver) StatusNamed(ctx context.Context, timeout time.Duration, names []string) ([]app.HostStatus, error) {
+	if len(names) == 0 {
+		return r.Status(ctx, timeout), nil
+	}
+	for _, n := range names {
+		if err := r.Check(n); err != nil {
+			return nil, err
+		}
+	}
+	index := map[string]app.HostStatus{}
+	var probe []string
+	for _, n := range names {
+		if _, seen := index[n]; seen {
+			continue
+		}
+		if n == r.name && !r.ownListed {
+			index[n] = r.localStatus()
+			continue
+		}
+		index[n] = app.HostStatus{} // filled from the probe
+		probe = append(probe, n)
+	}
+	probed := app.ProbeAll(ctx, probe, r.Resolve, timeout)
+	for i := range probed {
+		probed[i].Role = config.RoleHypervisor
+		probed[i].NetworkHome = r.homes[probed[i].Host]
+		index[probed[i].Host] = probed[i]
+	}
+	out := make([]app.HostStatus, len(names))
+	for i, n := range names {
+		out[i] = index[n]
+	}
+	return out, nil
+}
+
 func (r *Resolver) localStatus() app.HostStatus {
 	st := app.HostStatus{Host: r.name, Role: r.role, Local: true, Address: "local", Reachable: true}
 	// Not listed: local libvirt is the own name's backend, so the row learns

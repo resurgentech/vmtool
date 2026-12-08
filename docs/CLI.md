@@ -97,7 +97,9 @@ Clients branch on `code`, never on `message`.
 - `0` success; `1` error; `2` usage (an unknown command or flag, the wrong number of arguments, `--json` on an
   interactive command).
 - `exec` and `metal exec` run another program and exit with its code. With `--json` they also report it as
-  `exit_code`.
+  `exit_code`. `exec` holds one SSH session until that command exits. A command that must keep running if the
+  session drops is started detached on the guest. `vmtool tunnel` is the pipe to the guest's SSH port, and
+  `vmtool ssh-config` points `ssh <vm>.<host>.vmtool` at it.
 - `75` (temporary failure: run it again) only when there is no key yet: a key request is pending (`key_pending`) or
   another process is handling it (`key_busy`). A command that is not in a terminal never waits for the approval: it
   files one request, prints the notice and exits `75`; a later run collects the key. In a terminal it waits. See the

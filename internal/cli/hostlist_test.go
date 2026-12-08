@@ -174,6 +174,35 @@ func TestHostsCommand(t *testing.T) {
 	}
 }
 
+// Named hosts are the only ones probed. An unknown name probes nothing.
+func TestHostsNamed(t *testing.T) {
+	t.Setenv(config.TokenEnv, gateToken)
+	t.Chdir(t.TempDir())
+	dir := writeWorkdir(t, twoHostCfg("  veritech02: { address: v2.labtwo, ssh_user: ubuntu }\n"), "")
+	tokens := installListHosts(t, map[string]listMgr{
+		"jetfire":    {},
+		"veritech01": {st: app.HostStatus{Address: "v.labtwo:9473", Reachable: true, APIVersion: "1.0.0"}},
+		"veritech02": {st: app.HostStatus{Address: "v2.labtwo:9473", Reachable: true, APIVersion: "0.9.0"}},
+	})
+	r := runGate(t, dir, map[string]bool{"vmtool hosts": true}, "hosts", "veritech02")
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if !strings.Contains(r.out, "veritech02") || strings.Contains(r.out, "veritech01") || strings.Contains(r.out, "jetfire") {
+		t.Errorf("named hosts output:\n%s", r.out)
+	}
+	if got := *tokens; len(got) != 1 || !strings.HasPrefix(got[0], "veritech02 ") {
+		t.Errorf("probed %q, want only veritech02", got)
+	}
+	r = runGate(t, dir, map[string]bool{"vmtool hosts": true}, "hosts", "nosuch")
+	if !errors.Is(r.err, hosts.ErrUnknownHost) {
+		t.Errorf("hosts nosuch: %v, want unknown host", r.err)
+	}
+	if len(*tokens) != 1 {
+		t.Errorf("probed after an unknown name: %q", *tokens)
+	}
+}
+
 func TestHostsLocalCertWarning(t *testing.T) {
 	// The local host's certificate comes from config.yml tls_cert.
 	t.Setenv(config.TokenEnv, gateToken)

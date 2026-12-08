@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"strings"
+	"time"
 )
 
 // A VM's cards on vmtool networks (tranche 17, V2). A card is a second
@@ -102,6 +103,46 @@ func UsedMACs(domainXMLs []string, nets []NetworkInfo) map[string]bool {
 		}
 	}
 	return used
+}
+
+// LeaseHold is one row of dnsmasq's lease list: the MAC it was given to, the
+// address, and when it expires. A zero expiry (the Unix epoch, which is what
+// libvirt reports for expiry='0') never expires. Those are the leases a
+// reservation writes. Detach and delete remove the reservation and leave the
+// row.
+type LeaseHold struct {
+	MAC    string
+	IP     string
+	Expiry time.Time
+}
+
+// neverExpires reports a lease dnsmasq will not age out. libvirt turns
+// expiry='0' into the Unix epoch.
+func neverExpires(t time.Time) bool {
+	return t.IsZero() || t.Unix() == 0
+}
+
+// HeldLeaseIPs are the lease addresses that still take an address away from
+// the next reservation. A lease whose MAC still has a reservation counts, and
+// so does a lease that expires (a guest that took an address with no
+// reservation). An infinite lease whose MAC has no reservation is the row
+// detach and delete leave behind, and it does not count.
+func HeldLeaseIPs(reservations []Reservation, leases []LeaseHold) []string {
+	reserved := map[string]bool{}
+	for _, r := range reservations {
+		reserved[normMAC(r.MAC)] = true
+	}
+	var out []string
+	for _, l := range leases {
+		if l.IP == "" {
+			continue
+		}
+		if neverExpires(l.Expiry) && !reserved[normMAC(l.MAC)] {
+			continue
+		}
+		out = append(out, l.IP)
+	}
+	return out
 }
 
 // ReservationXML is the DHCP host entry libvirt's virNetworkUpdate takes: the

@@ -81,13 +81,13 @@ func (m *Manager) AddReservation(network, vm, mac, ip string) (*Reservation, err
 			return nil, err
 		}
 	}
-	var leased []string
+	var holds []LeaseHold
 	if leases, err := n.GetDHCPLeases(); err == nil {
 		for _, l := range leases {
-			leased = append(leased, l.IPaddr)
+			holds = append(holds, LeaseHold{MAC: l.Mac, IP: l.IPaddr, Expiry: l.ExpiryTime})
 		}
 	}
-	res, err := PlanReservation(*info, vm, mac, ip, leased)
+	res, err := PlanReservation(*info, vm, mac, ip, HeldLeaseIPs(info.Reservations, holds))
 	if err != nil {
 		return nil, err
 	}

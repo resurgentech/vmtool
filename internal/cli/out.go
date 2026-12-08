@@ -102,6 +102,12 @@ func markRunErrors(c *cobra.Command) {
 	if c.RunE != nil {
 		orig := c.RunE
 		c.RunE = func(cmd *cobra.Command, args []string) error {
+			// A command that got as far as running had a valid command line.
+			// Cobra would otherwise print the whole help after the error, and
+			// print the error itself as well as main. A bad flag still fails
+			// before RunE, and still prints the help.
+			cmd.SilenceUsage = true
+			cmd.SilenceErrors = true
 			err := orig(cmd, args)
 			if _, remote := err.(remoteExitError); err == nil || remote {
 				// A remote command's status passes through as it is.

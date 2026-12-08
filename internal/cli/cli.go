@@ -957,7 +957,9 @@ func deleteCmd(e *env) *cobra.Command {
 		Short: "Stop and undefine a VM",
 		Long: `Stop and undefine a VM.
 
-By default also deletes the cloned disk volume.
+By default also deletes the cloned disk volume, including disks from add-disk.
+When the domain is already gone, a delete still removes leftover thin volumes
+named for it (the boot volume and <name>-N) that no remaining VM uses.
 Use --noclone to skip volume deletion (use when the VM was created with --noclone).`,
 		Example: `  vmtool delete hv1/web
   vmtool delete --json hv1/web`,
@@ -1106,6 +1108,11 @@ func execCmd(e *env) *cobra.Command {
 		Short: "Run a program on a VM over SSH",
 		Long: `Run a program on a running VM and pass through stdin, stdout, stderr,
 and the remote exit code. Uses .machines credentials when present.
+
+exec holds one SSH session until the command exits. A command that must keep
+running if that session drops is started detached on the guest. ssh reaches
+the guest through 'vmtool tunnel'; 'vmtool ssh-config' installs that as the
+ProxyCommand for <vm>.<host>.vmtool.
 
 The arguments are the exact argv: each reaches the VM as one argument, with
 no shell parsing (spaces, quotes, $ and | are plain characters). For shell

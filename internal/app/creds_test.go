@@ -22,6 +22,7 @@ type createVMs struct {
 	poolsErr  error
 	clonePath string // returned by CloneImage; "" is /pool/<name>.qcow2
 	cloneSize uint64 // the sizeBytes CloneImage was last given
+	startErr  error  // Start fails with this
 }
 
 func (f *createVMs) ImagePath(name string) (string, error) { return "/pool/" + name, nil }
@@ -34,7 +35,7 @@ func (f *createVMs) CloneImage(base, name, pool string, size uint64) (string, er
 }
 func (f *createVMs) ListPools() ([]vmtool.PoolInfo, error) { return f.pools, f.poolsErr }
 func (f *createVMs) Define(vmtool.VMConfig) error          { return nil }
-func (f *createVMs) Start(string) error                    { return nil }
+func (f *createVMs) Start(string) error                    { return f.startErr }
 func (f *createVMs) WaitForIP(string, time.Duration) (string, error) {
 	return f.ip, nil
 }

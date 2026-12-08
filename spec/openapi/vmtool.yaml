@@ -255,6 +255,13 @@ paths:
     delete:
       operationId: deleteVM
       summary: Stop and undefine a VM
+      description: >
+        Stops and undefines the VM and, unless noclone, removes its disks.
+        When the domain is already gone, the same call removes leftover thin
+        volumes named for it (the boot volume and add-disk volumes <name>-N,
+        tagged vmtool_vol) that no remaining domain uses. A volume a remaining
+        domain still has is left. With no domain and no such volume, 404.
+        noclone with no domain is 404 and removes nothing.
       parameters:
         - name: noclone
           in: query

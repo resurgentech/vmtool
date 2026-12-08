@@ -158,6 +158,8 @@ type thinInner struct {
 	pools     []vmtool.PoolInfo
 	disks     []string
 	disksErr  error
+	disksOf   map[string][]string // block disks of remaining domains, by name
+	listErr   error
 	deleteErr error
 	logFile   string // when set, Delete also appends "INNER Delete" here
 	defined   vmtool.VMConfig
@@ -192,8 +194,22 @@ func (f *thinInner) Delete(name string, noclone bool) error {
 	}
 	return f.deleteErr
 }
+func (f *thinInner) List() ([]vmtool.VMInfo, error) {
+	f.rec("List")
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []vmtool.VMInfo
+	for n := range f.disksOf {
+		out = append(out, vmtool.VMInfo{Name: n})
+	}
+	return out, nil
+}
 func (f *thinInner) BlockDiskPaths(name string) ([]string, error) {
 	f.rec("BlockDiskPaths %s", name)
+	if p, ok := f.disksOf[name]; ok {
+		return p, nil
+	}
 	return f.disks, f.disksErr
 }
 func (f *thinInner) ResizeVolume(p string, b uint64) error {
@@ -840,6 +856,122 @@ func TestThinDeleteFailures(t *testing.T) {
 	// it still tries the other disk
 	if n := h.count(t, "remove"); n != 2 {
 		t.Errorf("remove calls = %d, want both tried", n)
+	}
+}
+
+// The domain is already gone. Volumes named for it, including add-disk
+// volumes, are removed. A volume a remaining domain uses is left, and so is
+// a template. Nothing named for the VM, or disks that cannot be checked
+// against other domains, stays not-found and removes nothing.
+func TestThinDeleteLeftoverVolumes(t *testing.T) {
+	gone := fmt.Errorf("looking up domain %q: %w", "vm1", vmtool.ErrNotFound)
+	h := newHelperStub(t)
+	h.report(t, reportOf(poolRow("25.00"),
+		thinLV("vm1", 20*gib, "vmtool_vol"),
+		thinLV("vm1-2", 10*gib, "vmtool_vol"),
+		thinLV("vm1-3", gib, "vmtool_vol"),
+		thinLV("vm1-4", gib, tplTagsA),
+		thinLV("other", gib, "vmtool_vol")))
+	inner := &thinInner{
+		logFile: h.log, deleteErr: gone,
+		disksOf: map[string][]string{"vm1-2": {"/dev/vg-test/vm1-2"}},
+	}
+	m := newThinFor(t, inner, newCache(t, uint64(gib), sha64a))
+	if err := m.Delete("vm1", false); err != nil {
+		t.Fatal(err)
+	}
+	eqStrings(t, "removes", h.calls(t), []string{
+		"INNER Delete", "report", "remove vg-test vm1", "remove vg-test vm1-3"})
+
+	// --noclone does not sweep.
+	h = newHelperStub(t)
+	h.report(t, reportOf(poolRow("25.00"), thinLV("vm1", 20*gib, "vmtool_vol")))
+	inner = &thinInner{logFile: h.log, deleteErr: gone}
+	m = newThinFor(t, inner, newCache(t, uint64(gib), sha64a))
+	if err := m.Delete("vm1", true); !errors.Is(err, vmtool.ErrNotFound) {
+		t.Fatalf("noclone: %v", err)
+	}
+	if n := h.count(t, "remove"); n != 0 {
+		t.Errorf("noclone removed %d", n)
+	}
+
+	// No volume of this name: still not found.
+	h = newHelperStub(t)
+	h.report(t, reportOf(poolRow("25.00"), thinLV("other", gib, "vmtool_vol")))
+	inner = &thinInner{logFile: h.log, deleteErr: gone}
+	m = newThinFor(t, inner, newCache(t, uint64(gib), sha64a))
+	if err := m.Delete("vm1", false); !errors.Is(err, vmtool.ErrNotFound) {
+		t.Fatalf("nothing ours: %v", err)
+	}
+	if n := h.count(t, "remove"); n != 0 {
+		t.Errorf("removed %d with nothing ours", n)
+	}
+
+	// The only named volume is another domain's disk: left, and not found.
+	h = newHelperStub(t)
+	h.report(t, reportOf(poolRow("25.00"), thinLV("vm1-2", 10*gib, "vmtool_vol")))
+	inner = &thinInner{
+		logFile: h.log, deleteErr: gone,
+		disksOf: map[string][]string{"vm1-2": {"/dev/vg-test/vm1-2"}},
+	}
+	m = newThinFor(t, inner, newCache(t, uint64(gib), sha64a))
+	if err := m.Delete("vm1", false); !errors.Is(err, vmtool.ErrNotFound) {
+		t.Fatalf("in use: %v", err)
+	}
+	if n := h.count(t, "remove"); n != 0 {
+		t.Errorf("removed an in-use volume %d times", n)
+	}
+
+	// Other domains' disks cannot be read: remove nothing.
+	h = newHelperStub(t)
+	h.report(t, reportOf(poolRow("25.00"), thinLV("vm1", 20*gib, "vmtool_vol"), thinLV("vm1-2", gib, "vmtool_vol")))
+	inner = &thinInner{logFile: h.log, deleteErr: gone, listErr: errors.New("listing domains: down")}
+	m = newThinFor(t, inner, newCache(t, uint64(gib), sha64a))
+	if err := m.Delete("vm1", false); !errors.Is(err, vmtool.ErrNotFound) {
+		t.Fatalf("unlistable: %v", err)
+	}
+	if n := h.count(t, "remove"); n != 0 {
+		t.Errorf("removed %d without a domain list", n)
+	}
+}
+
+func TestRemoveVolumeRetriesWhileOpen(t *testing.T) {
+	oldPause, oldN := thinRemovePause, thinRemoveAttempts
+	thinRemovePause = 0
+	thinRemoveAttempts = 4
+	t.Cleanup(func() {
+		thinRemovePause = oldPause
+		thinRemoveAttempts = oldN
+	})
+
+	var n int
+	err := retryWhileOpen(func() error {
+		n++
+		if n < 3 {
+			return errors.New("vm1 is open (in use); not removed")
+		}
+		return nil
+	})
+	if err != nil || n != 3 {
+		t.Fatalf("open then free: err %v calls %d", err, n)
+	}
+
+	n = 0
+	err = retryWhileOpen(func() error {
+		n++
+		return errors.New("permission denied")
+	})
+	if err == nil || !strings.Contains(err.Error(), "permission denied") || n != 1 {
+		t.Fatalf("other error: err %v calls %d", err, n)
+	}
+
+	n = 0
+	err = retryWhileOpen(func() error {
+		n++
+		return errors.New("open (in use)")
+	})
+	if err == nil || n != thinRemoveAttempts {
+		t.Fatalf("still open: err %v calls %d", err, n)
 	}
 }
 

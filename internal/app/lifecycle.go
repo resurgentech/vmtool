@@ -32,7 +32,8 @@ func (s *Service) ListVMs(_ context.Context, m Manager) ([]vmtool.VMInfo, error)
 // named by the VM's UUID, read before the VM is gone; a host that reports none
 // (older than 2.3.0) leaves the row to its host's next report. With noclone
 // the definition is gone all the same, so the row goes too; the credentials
-// stay with the disk.
+// stay with the disk. A domain that is already gone has no UUID: when the
+// host still removes leftover disks, the row is delisted by name.
 func (s *Service) DeleteVM(ctx context.Context, m Manager, ref VMRef, noclone bool) error {
 	if err := validRef("delete", ref); err != nil {
 		return err
@@ -41,11 +42,14 @@ func (s *Service) DeleteVM(ctx context.Context, m Manager, ref VMRef, noclone bo
 	// before the VM is gone: its reservations go with it.
 	uuid := ""
 	var cards []vmtool.NetAttachment
+	var infoErr error
 	if info, err := m.Info(ref.Name); err == nil {
 		cards = info.Networks
 		if s.storeMode(ctx) {
 			uuid = info.UUID
 		}
+	} else {
+		infoErr = err
 	}
 	if err := m.Delete(ref.Name, noclone); err != nil {
 		return s.missingVM(ctx, m, ref, wrap("delete", err))
@@ -62,10 +66,14 @@ func (s *Service) DeleteVM(ctx context.Context, m Manager, ref VMRef, noclone bo
 	if !noclone {
 		cerr = s.forgetCreds(ctx, ref, note)
 	}
-	if !said {
-		s.dropInventoryRow(ctx, ref, uuid, note)
+	rowNote := note
+	if said {
+		rowNote = nil
+	}
+	if vmtool.IsNotFound(infoErr) {
+		s.delistNamed(ctx, ref, rowNote)
 	} else {
-		s.dropInventoryRow(ctx, ref, uuid, nil)
+		s.dropInventoryRow(ctx, ref, uuid, rowNote)
 	}
 	if cerr != nil {
 		return wrap("delete", cerr)
