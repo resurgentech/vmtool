@@ -27,6 +27,7 @@ var forwardBodies = map[string]string{
 	"listVMs":            "",
 	"createVM":           `{"name":"web","image":"ubuntu.qcow2"}`,
 	"getVM":              "",
+	"getVMScreenshot":    "",
 	"deleteVM":           "",
 	"startVM":            "",
 	"stopVM":             "",

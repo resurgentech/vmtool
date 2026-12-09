@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: vmtool API
-  version: 2.11.0
+  version: 2.12.0
   description: >
     HTTP surface of `vmtool server`. Spec-first: models, stdlib ServerInterface,
     embedded spec, and a test client are generated from this file. Metal and
@@ -439,6 +439,49 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /v1/hosts/{host}/vms/{name}/screenshot:
+    parameters:
+      - $ref: '#/components/parameters/HostName'
+      - $ref: '#/components/parameters/VMName'
+    get:
+      operationId: getVMScreenshot
+      summary: Save one display of a VM (API 2.12.0)
+      description: >
+        The bytes libvirt returns for the domain's display (virDomainScreenshot):
+        the QXL framebuffer, not the login shell. QEMU's screendump is
+        image/x-portable-pixmap. screen is the display head, 0-based; a vmtool
+        domain has one head, and the default is 0. A head the domain does not
+        have, or a domain that is shut off, is 409. A missing VM is 404. The
+        body is at most 32 MiB and is not converted to another image type.
+        The image's MIME type is the X-Screenshot-Type header; the body is
+        application/octet-stream. A workstation forwards the call to that
+        host's daemon.
+      parameters:
+        - name: screen
+          in: query
+          required: false
+          description: Display head, 0-based. Default 0.
+          schema: { type: integer, minimum: 0, maximum: 31, default: 0 }
+      responses:
+        '200':
+          description: the display's bytes
+          headers:
+            X-Screenshot-Type:
+              description: MIME type libvirt reported, such as image/x-portable-pixmap
+              schema: { type: string }
+            Content-Length:
+              description: the image's size in bytes
+              schema: { type: integer, format: int64 }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/HostUnreachable' }
+        '504': { $ref: '#/components/responses/HostTimeout' }
   /v1/hosts/{host}/vms/{name}/exec:
     parameters:
       - $ref: '#/components/parameters/HostName'

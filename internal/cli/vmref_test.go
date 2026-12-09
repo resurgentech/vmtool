@@ -19,6 +19,7 @@ var vmCommands = map[string][]string{
 	"poweroff":     nil,
 	"delete":       nil,
 	"info":         nil,
+	"screenshot":   nil,
 	"ssh":          nil,
 	"exec":         {"true"},
 	"reboot":       nil,

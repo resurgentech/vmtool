@@ -628,6 +628,19 @@ routes. Every Manager method maps onto one route; the lifecycle routes run
 `Manager.X` then `Manager.Info` and return the `VMInfo`, so the client drops
 the body and keeps the error.
 
+`Screenshot` is not an `app.Manager` method. It is the optional `Shooter`
+interface (`Screenshot(name, screen) (vmtool.Screenshot, error)`), found by
+walking `Unwrap` the same way as `NetMember`, so a pool wrapper does not hide
+it. `*vmtool.Manager` and `*remote.Manager` implement it. `GET
+/v1/hosts/{host}/vms/{name}/screenshot` (`getVMScreenshot`, API 2.12.0)
+returns the display's bytes (`application/octet-stream`) and the image type in
+`X-Screenshot-Type` (QEMU's screendump is `image/x-portable-pixmap`). `screen`
+defaults to 0. A missing VM is 404; a shut-off domain or a screen the domain
+does not have is 409 (`VIR_ERR_OPERATION_INVALID`, mapped only on this path).
+The body is capped at 32 MiB and is not converted. A workstation forwards the
+call to that host's daemon. `vmtool screenshot` writes the file on the machine
+that ran it and takes no `--json`.
+
 | `app.Manager` method | operationId | Notes |
 |---|---|---|
 | `Start` / `Stop` / `Resume` / `Reboot` | `startVM` / `stopVM` / `resumeVM` / `rebootVM` | Method, then `Info`. Returns `VMInfo`. |

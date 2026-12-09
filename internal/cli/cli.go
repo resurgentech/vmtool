@@ -239,8 +239,8 @@ Agent tips:
     approving. In a terminal it waits. --no-key-request turns that off.
     'vmtool key status' shows where the key comes from and any pending
     request; 'vmtool key check' shows who accepts the token file's key.
-  - Interactive (no --json; with it they exit 2): i, ssh, tunnel, server and
-    metal ssh.
+  - Interactive (no --json; with it they exit 2): i, ssh, tunnel, server,
+    metal ssh and screenshot. screenshot writes an image file.
   - Nothing prompts; each command's own help has its tips and examples.
 
   vmtool --json list
@@ -291,6 +291,7 @@ Agent tips:
 		inventoryCmd(e),
 		hostsCmd(e),
 		infoCmd(e),
+		screenshotCmd(e),
 		sshCmd(e),
 		interactiveTunnel(tunnelCmd(e)),
 		sshConfigCmd(e),

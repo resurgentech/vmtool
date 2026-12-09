@@ -31,7 +31,7 @@ import (
 // cannot be forgotten: the walk below fails on it.
 var noVMChange = map[string]string{
 	"getDocs": "docs", "getOpenAPISpec": "docs", "getOpenAPIJSON": "docs", "getVersion": "read", "getKeyRequestDiscovery": "read", "getPersonalKeys": "read",
-	"listHosts": "read", "listVMs": "read", "getVM": "read",
+	"listHosts": "read", "listVMs": "read", "getVM": "read", "getVMScreenshot": "read",
 	"createVM":   "workstation-only workflow; its VM arrives on the daemon as defineVM",
 	"resizeDisk": "workstation-only workflow; its change arrives on the daemon as resizeVMVolume",
 	"execVM":     "runs a command in the guest", "openVMTunnel": "tunnel", "openVMConsole": "console",

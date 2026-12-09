@@ -992,6 +992,7 @@ None of these prompts; all take `--json`, and none needs the token gate.
 ./vmtool list hv1                                   # one host
 ./vmtool hosts                                          # every host: reachability, API version, cert days left
 ./vmtool hosts hv1                                      # one host
+./vmtool screenshot hv1/web                      # display to web.ppm (no --json)
 ./vmtool delete <host>/<name>
 ./vmtool delete hv1/scratch --noclone               # undefine only, keep the disk
 ./vmtool server                                         # HTTPS REST on 127.0.0.1:9473; GET / is Swagger UI
@@ -1000,7 +1001,7 @@ None of these prompts; all take `--json`, and none needs the token gate.
 The command line's conventions (`--json`, the error object, exit codes, the agent tips in `vmtool --help`) are
 in [docs/CLI.md](docs/CLI.md).
 
-Every command except the interactive ones (`i`, `ssh`, `tunnel`, `server` and `metal ssh`) takes `--json` and
+Every command except the interactive ones (`i`, `ssh`, `tunnel`, `server`, `metal ssh` and `screenshot`) takes `--json` and
 prints exactly one JSON object on stdout (lists under a named key); progress and human text go to stderr. An
 error is `{"error":{"code","message"}}` on stderr. Exit codes: 0 success, 1 error, 2 usage; `exec` and
 `metal exec` exit with the remote command's code. An interactive command given `--json` exits 2. Details and the

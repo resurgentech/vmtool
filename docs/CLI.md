@@ -110,8 +110,8 @@ error).
 
 ### Interactive commands
 
-`i` (the TUI), `ssh`, `tunnel`, `server` and `metal ssh` are interactive. They take no `--json`; with it they
-exit `2` with "interactive command; no --json".
+`i` (the TUI), `ssh`, `tunnel`, `server`, `metal ssh` and `screenshot` take no `--json`; with it they
+exit `2` with "interactive command; no --json". `screenshot` writes the display to a file.
 
 ### Conformance
 
