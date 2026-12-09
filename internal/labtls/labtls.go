@@ -4,7 +4,7 @@
 // ML-KEM-1024. The list has to be that one group. Go picks from its own
 // preference order, and a hybrid in the same list wins over ML-KEM-1024.
 //
-// Store is a client that dials the store through Caddy: TLS 1.3 and only
+// Store is a client that dials the store through a proxy: TLS 1.3 and only
 // X25519MLKEM768, the one group that listener offers.
 package labtls
 
