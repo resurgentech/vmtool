@@ -56,7 +56,7 @@
     vmtool_extra_pools: []
 
     # Fast block disks, off unless vmtool_nvme_drives is non-empty: a list of
-    # /dev/disk/by-id/ paths (at least 2, whole and blank) to stripe with md
+    # /dev/disk/by-id/ paths (whole and blank) to stripe with md
     # RAID 0, put an LVM volume group on, and expose as a libvirt `logical`
     # pool. An existing volume group or pool of that name is adopted.
     vmtool_nvme_drives: []

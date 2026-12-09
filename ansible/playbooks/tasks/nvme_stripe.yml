@@ -7,7 +7,8 @@
 # drives named, and refuses non-blank drives. Nothing here runs unless
 # `vmtool_nvme_drives` lists /dev/disk/by-id/ paths; every drive must be whole,
 # unpartitioned, carry no signature, have no holders and be neither mounted nor
-# swap, or the play fails and changes nothing. If the volume group already
+# swap, or the play fails and changes nothing. One drive: no md array, the
+# volume group goes on the drive. If the volume group already
 # exists it is adopted: the drives are then not examined and not written.
 #
 #   just prereqs hv2 -e '{"vmtool_nvme_drives":["/dev/disk/by-id/nvme-A","/dev/disk/by-id/nvme-B"]}'
@@ -49,13 +50,6 @@
     - vmtool_nvme_drives | length > 0
     - vmtool_family != 'debian'
 
-- name: Fail on fewer than 2 drives
-  ansible.builtin.fail:
-    msg: "vmtool_nvme_drives needs at least 2 drives for a stripe, got {{ vmtool_nvme_drives | length }}. Nothing was changed."
-  when:
-    - vmtool_nvme_drives | length > 0
-    - vmtool_nvme_drives | length < 2
-
 - name: "Fail on a drive that is not a whole /dev/disk/by-id/ path"
   ansible.builtin.fail:
     msg: >-
@@ -88,6 +82,12 @@
   when:
     - vmtool_nvme_drives | length > 0
     - (vmtool_nvme_real | unique | length) != (vmtool_nvme_real | length)
+
+- name: Decide between a stripe and a single drive
+  ansible.builtin.set_fact:
+    vmtool_nvme_stripe: "{{ vmtool_nvme_drives | length > 1 }}"
+    vmtool_nvme_pv: "{{ ('/dev/md/' ~ vmtool_nvme_md) if (vmtool_nvme_drives | length > 1) else vmtool_nvme_drives[0] }}"
+  when: vmtool_nvme_drives | length > 0
 
 - name: Install mdadm and lvm2
   ansible.builtin.apt:
@@ -304,6 +304,7 @@
   when:
     - vmtool_nvme_drives | length > 0
     - vmtool_nvme_create | bool
+    - vmtool_nvme_stripe | bool
 
 - name: Wait for the array device
   ansible.builtin.command: udevadm settle
@@ -311,17 +312,18 @@
   when:
     - vmtool_nvme_drives | length > 0
     - vmtool_nvme_create | bool
+    - vmtool_nvme_stripe | bool
 
 - name: Create the physical volume
   ansible.builtin.command:
-    argv: [pvcreate, "/dev/md/{{ vmtool_nvme_md }}"]
+    argv: [pvcreate, "{{ vmtool_nvme_pv }}"]
   when:
     - vmtool_nvme_drives | length > 0
     - vmtool_nvme_create | bool
 
 - name: Create the volume group
   ansible.builtin.command:
-    argv: [vgcreate, "{{ vmtool_nvme_vg }}", "/dev/md/{{ vmtool_nvme_md }}"]
+    argv: [vgcreate, "{{ vmtool_nvme_vg }}", "{{ vmtool_nvme_pv }}"]
   when:
     - vmtool_nvme_drives | length > 0
     - vmtool_nvme_create | bool

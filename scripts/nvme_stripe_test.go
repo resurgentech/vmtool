@@ -222,6 +222,24 @@ func TestNvmeStripeOnlyCreatesNeverDestroys(t *testing.T) {
 			t.Errorf("no guarded %s create task found", tool)
 		}
 	}
+	// The array is made only for a stripe; the physical volume and the volume
+	// group go on vmtool_nvme_pv (the array or the one drive).
+	for _, tk := range nvmeTasks(t) {
+		txt := norm(tk.text())
+		switch {
+		case strings.Contains(txt, "--create") || strings.Contains(txt, "udevadm settle"):
+			if !hasWhen(tk.whens, "vmtool_nvme_stripe | bool") {
+				t.Errorf("task %q must carry vmtool_nvme_stripe | bool", tk.name)
+			}
+		case strings.Contains(txt, "pvcreate") || strings.Contains(txt, "vgcreate"):
+			if !strings.Contains(txt, "vmtool_nvme_pv") {
+				t.Errorf("task %q must take vmtool_nvme_pv", tk.name)
+			}
+			if strings.Contains(txt, "/dev/md/") {
+				t.Errorf("task %q must not name /dev/md/ directly", tk.name)
+			}
+		}
+	}
 	// The exact array command.
 	for _, w := range []string{"'--level=0'", "'--raid-devices=' ~ (vmtool_nvme_drives | length)", "'--metadata=1.2'", "'--name=' ~ vmtool_nvme_md", "'/dev/md/' ~ vmtool_nvme_md"} {
 		if !strings.Contains(norm(code), w) {
@@ -246,7 +264,7 @@ func TestNvmeStripePreflightBeforeAnyWrite(t *testing.T) {
 		t.Errorf("packages = %q, want mdadm lvm2", s)
 	}
 	markers := []string{
-		"vmtool_family != 'debian'", "length < 2", "/dev/disk/by-id/", "-part", "unique",
+		"vmtool_family != 'debian'", "/dev/disk/by-id/", "-part", "unique",
 		"without the VG", "partition", "signature", "held by another device", "mounted", "swap",
 		"not a block device",
 	}
@@ -259,6 +277,38 @@ func TestNvmeStripePreflightBeforeAnyWrite(t *testing.T) {
 		} else if idx > create {
 			t.Errorf("the fail for %q (task %d) comes after the create (%d)", m, idx, create)
 		}
+	}
+	// One drive is a valid list: no task fails for the count of drives.
+	for _, tk := range tasks {
+		if tk.body["ansible.builtin.fail"] == nil {
+			continue
+		}
+		if strings.Contains(norm(tk.text()), "length < 2") || strings.Contains(tk.text(), "at least 2") {
+			t.Errorf("fail task %q refuses a short drive list; one drive must be accepted", tk.name)
+		}
+	}
+	// One set_fact, before the first write, decides stripe or single drive.
+	nFacts := 0
+	for _, tk := range tasks {
+		sf, ok := tk.body["ansible.builtin.set_fact"].(map[string]any)
+		if !ok {
+			continue
+		}
+		_, hasStripe := sf["vmtool_nvme_stripe"]
+		_, hasPV := sf["vmtool_nvme_pv"]
+		if !hasStripe && !hasPV {
+			continue
+		}
+		nFacts++
+		if !hasStripe || !hasPV {
+			t.Errorf("set_fact %q must set both vmtool_nvme_stripe and vmtool_nvme_pv", tk.name)
+		}
+		if tk.index > create {
+			t.Errorf("set_fact %q (task %d) comes after the create (%d)", tk.name, tk.index, create)
+		}
+	}
+	if nFacts != 1 {
+		t.Errorf("want exactly one set_fact of vmtool_nvme_stripe and vmtool_nvme_pv, found %d", nFacts)
 	}
 	// The ARRAY-without-VG refusal says nothing was changed.
 	for _, tk := range tasks {
@@ -673,6 +723,35 @@ func TestNvmeStripeExpressionsEvaluate(t *testing.T) {
 	wantEval(t, "ARRAY line", "_regexp", withUUID, `^ARRAY\s.*UUID=`+sampleUUID)
 	noUUID := map[string]any{"_uuid": uuid, "vmtool_nvme_detail": map[string]any{"stdout": "ARRAY /dev/md/vg-test metadata=1.2 name=PLACEHOLDER-HOST:vg-test"}}
 	wantEval(t, "no UUID", "_uuid", noUUID, "")
+
+	// SD1: one drive puts the volume group on the drive, two or more on the array.
+	var facts map[string]any
+	for _, tk := range nvmeTasks(t) {
+		if sf, ok := tk.body["ansible.builtin.set_fact"].(map[string]any); ok && sf["vmtool_nvme_pv"] != nil {
+			facts = sf
+		}
+	}
+	if facts == nil {
+		t.Fatal("no set_fact of vmtool_nvme_pv")
+	}
+	pvExpr, _ := facts["vmtool_nvme_pv"].(string)
+	stripeExpr, _ := facts["vmtool_nvme_stripe"].(string)
+	for _, c := range []struct {
+		label  string
+		drives []string
+		pv     string
+		stripe bool
+	}{
+		{"one drive", []string{"/dev/disk/by-id/nvme-PLACEHOLDER_1"}, "/dev/disk/by-id/nvme-PLACEHOLDER_1", false},
+		{"two drives", []string{"/dev/disk/by-id/nvme-PLACEHOLDER_1", "/dev/disk/by-id/nvme-PLACEHOLDER_2"}, "/dev/md/vg-md", true},
+	} {
+		vars := map[string]any{
+			"vmtool_nvme_drives": c.drives, "vmtool_nvme_md": "vg-md",
+			"_pv": pvExpr, "_stripe": stripeExpr,
+		}
+		wantEval(t, c.label, "_pv", vars, c.pv)
+		wantEval(t, c.label, "_stripe", vars, c.stripe)
+	}
 
 	pool := nvmeTaskNamed(t, nvmePoolTask)
 	typ, src := taskVar(t, pool, "_type"), taskVar(t, pool, "_src")

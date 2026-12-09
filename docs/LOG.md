@@ -3187,3 +3187,19 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
   unchanged.
 - The README gains "Deploying with your own tooling": the files, paths, owners and modes `just deploy` installs, the
   `vmtool config write` command, the restart and the `/version` check.
+
+## 2026-12-09 — One drive makes a volume group with no md array
+
+- `ansible/playbooks/tasks/nvme_stripe.yml` no longer refuses a single drive. One `set_fact`, after the input
+  checks and before any probe or write, sets `vmtool_nvme_stripe` (more than one drive) and `vmtool_nvme_pv`
+  (`/dev/md/<vmtool_nvme_md>` for a stripe, otherwise the one drive's by-id path). `mdadm --create` and its
+  `udevadm settle` run only for a stripe; `pvcreate` and `vgcreate` take `vmtool_nvme_pv`. The by-id and blank
+  checks, adopt-first, the persistence tasks (still keyed on `/dev/md/<name>` existing, so one drive writes no
+  `mdadm.conf` and rebuilds no initramfs) and the pool and thin-pool tasks are unchanged. No new user variable.
+- Comments: one line in the `nvme_stripe.yml` header; "at least 2" dropped from the `setup_host.yml` vars comment.
+  The README is unchanged.
+- `scripts/nvme_stripe_test.go`: no fail task refuses a short drive list; exactly one set_fact of both facts before
+  the create; the array tasks carry `vmtool_nvme_stripe | bool`; pvcreate and vgcreate take `vmtool_nvme_pv`;
+  `TestNvmeStripeExpressionsEvaluate` evaluates both facts for one drive and for two. The new assertions failed
+  before the playbook change and pass after. `just check` and `VMTOOL_TEST_ANSIBLE_SYNTAX=1
+  scripts/test-capped.sh ./scripts/` passed. Not pushed.
