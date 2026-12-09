@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/resurgentech/vmtool/internal/api"
+	"github.com/resurgentech/vmtool/internal/labtls"
 )
 
 // F1: the client removes its own token from a daemon's text.
@@ -189,9 +190,11 @@ func TestTunnelRedactsToken(t *testing.T) {
 
 func TestProbeVersionRedactsToken(t *testing.T) {
 	for _, e := range echoes {
-		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			jsonReply(w, 200, api.VersionInfo{ApiVersion: "echo " + e, BuildVersion: "test", Host: "veritech01"})
 		}))
+		srv.TLS = labtls.Daemon(nil)
+		srv.StartTLS()
 		t.Cleanup(srv.Close)
 		m, err := New("veritech01", srv.URL, redactTok, WithRootCAs(srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs))
 		if err != nil {

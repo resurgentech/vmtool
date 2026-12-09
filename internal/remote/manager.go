@@ -18,6 +18,7 @@ import (
 
 	"github.com/resurgentech/vmtool/internal/api"
 	"github.com/resurgentech/vmtool/internal/app"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
 
@@ -87,7 +88,7 @@ func New(name, baseURL, token string, opts ...Option) (*Manager, error) {
 	tr := &http.Transport{
 		Proxy:               nil, // direct: the daemon is on the lab network
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: o.roots},
+		TLSClientConfig:     labtls.Daemon(&tls.Config{RootCAs: o.roots}),
 		TLSHandshakeTimeout: 10 * time.Second,
 		IdleConnTimeout:     30 * time.Second,
 		MaxIdleConnsPerHost: 4,

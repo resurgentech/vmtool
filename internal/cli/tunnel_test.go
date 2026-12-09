@@ -18,6 +18,7 @@ import (
 
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 	"github.com/spf13/cobra"
 )
@@ -216,6 +217,7 @@ func fakeDaemon(t *testing.T, status int) (port int, pool *x509.CertPool, paths 
 		}
 		io.Copy(struct{ io.Writer }{c}, struct{ io.Reader }{c})
 	}))
+	srv.TLS = labtls.Daemon(nil)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL)

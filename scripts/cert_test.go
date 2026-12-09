@@ -91,6 +91,13 @@ func (e *certEnv) checkCert(t *testing.T, host string) {
 	if out, err := exec.Command("openssl", "verify", "-CAfile", e.caCrt, crt).CombinedOutput(); err != nil {
 		t.Fatalf("verify: %v\n%s", err, out)
 	}
+	text := sh(t, e.wd, "openssl", "x509", "-noout", "-text", "-in", crt)
+	if !strings.Contains(text, "Public Key Algorithm: ML-DSA-87") {
+		t.Errorf("leaf key is not ML-DSA-87:\n%s", text)
+	}
+	if !strings.Contains(text, "ecdsa-with-SHA384") {
+		t.Errorf("leaf signature is not ecdsa-with-SHA384:\n%s", text)
+	}
 	san := sh(t, e.wd, "openssl", "x509", "-noout", "-ext", "subjectAltName", "-in", crt)
 	for _, want := range []string{"DNS:" + host + ".labtwo", "DNS:localhost", "IP Address:127.0.0.1"} {
 		if !strings.Contains(san, want) {

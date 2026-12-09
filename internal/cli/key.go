@@ -14,6 +14,7 @@ import (
 	"github.com/resurgentech/keyclient/request"
 	"github.com/resurgentech/vmtool/internal/config"
 	"github.com/resurgentech/vmtool/internal/hosts"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/storeclient"
 	"github.com/spf13/cobra"
 )
@@ -332,7 +333,7 @@ func checkTargets(ctx context.Context, cfg *config.Config, key string) []keyTarg
 	lc := localClient(cfg, probeTimeout)
 	jobs = append(jobs, row("local", localAddr(cfg), get(lc, local, "/v1/personal-keys")))
 	for _, n := range names {
-		var tc = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: keyProbeRoots}
+		var tc = labtls.Daemon(&tls.Config{RootCAs: keyProbeRoots})
 		jobs = append(jobs, row("direct", n, get(probeClient(tc, probeTimeout), hosts.BaseURL(cfg.Hosts[n]), "/v1/personal-keys")))
 	}
 	for _, n := range names {

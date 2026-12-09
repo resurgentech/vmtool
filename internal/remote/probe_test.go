@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/resurgentech/vmtool/internal/labtls"
 )
 
 func noOps(t *testing.T) http.HandlerFunc {
@@ -69,12 +71,14 @@ func TestProbeUntrusted(t *testing.T) {
 }
 
 func TestProbeRespectsContext(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(5 * time.Second):
 		case <-r.Context().Done():
 		}
 	}))
+	srv.TLS = labtls.Daemon(nil)
+	srv.StartTLS()
 	defer srv.Close()
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())

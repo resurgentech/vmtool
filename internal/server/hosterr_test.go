@@ -153,6 +153,7 @@ func TestForwardedOperationsReportAHostThatIsDown(t *testing.T) {
 	// timeout: a daemon that accepts and never answers.
 	release := make(chan struct{})
 	hang := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	offerDaemon(hang)
 	hang.StartTLS()
 	t.Cleanup(func() { close(release); hang.Close() })
 	hangPool := x509.NewCertPool()

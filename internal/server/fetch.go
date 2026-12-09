@@ -44,6 +44,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/api"
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/remote"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
@@ -256,7 +257,7 @@ func (h *handlers) openBlob(ctx context.Context, host, name string, req api.Fetc
 	tr := &http.Transport{
 		Proxy:                 nil, // direct: no proxy may see the store address or the ticket
 		DialContext:           (&net.Dialer{Timeout: fetchDialTimeout}).DialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: h.fetchRoots},
+		TLSClientConfig:       labtls.Store(&tls.Config{RootCAs: h.fetchRoots}),
 		TLSHandshakeTimeout:   fetchDialTimeout,
 		ResponseHeaderTimeout: fetchHeaderTimeout,
 		DisableKeepAlives:     true,

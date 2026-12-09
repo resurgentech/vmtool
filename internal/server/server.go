@@ -17,6 +17,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/config"
 	"github.com/resurgentech/vmtool/internal/hosts"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/storeclient"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
@@ -216,11 +217,10 @@ func (s *Server) httpServer() (*http.Server, error) {
 		// ALPN offers HTTP/1.1 only. Without "h2" in NextProtos, Serve does
 		// not configure HTTP/2, so every client speaks HTTP/1.1 and the
 		// tunnel (openVMTunnel) can always take over the connection.
-		TLSConfig: &tls.Config{
-			MinVersion:   tls.VersionTLS12,
+		TLSConfig: labtls.Daemon(&tls.Config{
 			Certificates: []tls.Certificate{cert},
 			NextProtos:   []string{"http/1.1"},
-		},
+		}),
 	}
 	// A hijacked console is not tracked by Shutdown: close each with 4503.
 	s.h.attachShutdown(srv)

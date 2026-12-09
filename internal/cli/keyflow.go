@@ -23,6 +23,7 @@ import (
 	"github.com/resurgentech/keyclient/request"
 	"github.com/resurgentech/vmtool/internal/buildinfo"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/spf13/cobra"
 )
 
@@ -316,7 +317,7 @@ func localAddr(cfg *config.Config) string {
 // that certificate chain (and does not insist on a name: the address is
 // loopback), as the service's own certificate is a private one.
 func localClient(cfg *config.Config, timeout time.Duration) *http.Client {
-	tc := &tls.Config{MinVersion: tls.VersionTLS12}
+	tc := labtls.Daemon(nil)
 	if cfg != nil && cfg.TLSCert != "" {
 		pool := x509.NewCertPool()
 		if pemBytes, err := os.ReadFile(cfg.Path(cfg.TLSCert)); err == nil {

@@ -25,6 +25,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/spec"
 )
 
@@ -371,7 +372,7 @@ func TestHTTPServerRules(t *testing.T) {
 		if gotTLS := srv.TLSConfig != nil; gotTLS != tc.wantTLS {
 			t.Errorf("%s: tls %v, want %v", tc.name, gotTLS, tc.wantTLS)
 		} else if gotTLS {
-			if srv.TLSConfig.MinVersion != tls.VersionTLS12 || len(srv.TLSConfig.Certificates) != 1 {
+			if srv.TLSConfig.MinVersion != tls.VersionTLS13 || len(srv.TLSConfig.CurvePreferences) != 1 || srv.TLSConfig.CurvePreferences[0] != tls.MLKEM1024 || len(srv.TLSConfig.Certificates) != 1 {
 				t.Errorf("%s: tls config %+v", tc.name, srv.TLSConfig)
 			}
 		}
@@ -431,7 +432,7 @@ func TestServeTLS(t *testing.T) {
 	t.Cleanup(func() { srv.Close() })
 	base := "https://" + ln.Addr().String()
 
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: labtls.Daemon(&tls.Config{RootCAs: pool})}}
 	do := func(path, tok string) int {
 		t.Helper()
 		r, _ := http.NewRequest(http.MethodGet, base+path, nil)

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/storeapi"
 )
 
@@ -100,7 +101,7 @@ func New(rawURL, token string, opts ...Option) (*Client, error) {
 	tr := &http.Transport{
 		Proxy:               nil, // direct: the store is on the lab network
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: o.roots},
+		TLSClientConfig:     labtls.Store(&tls.Config{RootCAs: o.roots}),
 		TLSHandshakeTimeout: 10 * time.Second,
 		IdleConnTimeout:     30 * time.Second,
 		MaxIdleConnsPerHost: 4,

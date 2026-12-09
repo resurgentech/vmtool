@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/remote"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
@@ -121,6 +122,7 @@ func newTunnelFixture(t *testing.T, http2 bool) *tunnelFixture {
 		f.srv.Config.ReadTimeout = 300 * time.Millisecond
 		f.srv.Config.WriteTimeout = 300 * time.Millisecond
 	}
+	offerDaemon(f.srv)
 	f.srv.StartTLS()
 	t.Cleanup(f.srv.Close)
 	return f
@@ -141,7 +143,7 @@ func (f *tunnelFixture) dialed() []string {
 // raw opens an HTTP/1.1 TLS connection to the server.
 func (f *tunnelFixture) raw(t *testing.T) *tls.Conn {
 	t.Helper()
-	c, err := tls.Dial("tcp", f.srv.Listener.Addr().String(), &tls.Config{RootCAs: f.pool(), NextProtos: []string{"http/1.1"}})
+	c, err := tls.Dial("tcp", f.srv.Listener.Addr().String(), labtls.Daemon(&tls.Config{RootCAs: f.pool(), NextProtos: []string{"http/1.1"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,6 +454,7 @@ func TestTunnelUnknownHostViaResolver(t *testing.T) {
 func TestTunnelHTTP2Gets426(t *testing.T) {
 	f := newTunnelFixture(t, true)
 	client := f.srv.Client()
+	speakDaemon(client)
 	req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/v1/hosts/box/vms/web/tunnel", nil)
 	req.Header.Set("Authorization", "Bearer "+testToken)
 	res, err := client.Do(req)
@@ -525,7 +528,7 @@ func TestServeNegotiatesHTTP1(t *testing.T) {
 	t.Cleanup(func() { srv.Close() })
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
 		ForceAttemptHTTP2: true,
-		TLSClientConfig:   &tls.Config{RootCAs: pool, NextProtos: []string{"h2", "http/1.1"}},
+		TLSClientConfig:   labtls.Daemon(&tls.Config{RootCAs: pool, NextProtos: []string{"h2", "http/1.1"}}),
 	}}
 	res, err := client.Get("https://" + ln.Addr().String() + "/openapi.yaml")
 	if err != nil {

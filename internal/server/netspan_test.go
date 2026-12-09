@@ -157,12 +157,14 @@ func TestCreateNetworkMemberFormIsChecked(t *testing.T) {
 	t.Chdir(t.TempDir())
 	fm := newRTMgr(t)
 	srv, _, _ := hypervisor(t, fm, testToken)
+	client := srv.Client()
+	speakDaemon(client)
 	post := func(body string) int {
 		t.Helper()
 		req, _ := http.NewRequest("POST", srv.URL+"/v1/hosts/veritech01/networks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+testToken)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := srv.Client().Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

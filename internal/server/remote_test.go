@@ -21,6 +21,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/config"
 	"github.com/resurgentech/vmtool/internal/hosts"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/remote"
 	"github.com/resurgentech/vmtool/internal/testexec"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
@@ -302,11 +303,25 @@ func hypervisor(t *testing.T, fm app.Manager, token string) (*httptest.Server, *
 	})
 	log := &authLog{next: h}
 	srv := httptest.NewUnstartedServer(log)
+	offerDaemon(srv)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	return srv, pool, log
+}
+
+// offerDaemon makes a stand-in listener accept only the daemon policy.
+// Call it before StartTLS. httptest fills the certificate.
+func offerDaemon(srv *httptest.Server) {
+	srv.TLS = labtls.Daemon(srv.TLS)
+}
+
+// speakDaemon makes httptest's own client offer the daemon policy.
+// That client copies trust, not the server's key-exchange group.
+func speakDaemon(c *http.Client) {
+	tr := c.Transport.(*http.Transport)
+	tr.TLSClientConfig = labtls.Daemon(tr.TLSClientConfig)
 }
 
 func remoteFor(t *testing.T, srv *httptest.Server, pool *x509.CertPool, token string) *remote.Manager {

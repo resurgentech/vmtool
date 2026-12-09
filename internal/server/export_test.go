@@ -696,7 +696,9 @@ func TestImageBlobWorkstationRefusesItself(t *testing.T) {
 
 func TestWorkstationForwardsExportAndBlob(t *testing.T) {
 	hv := newExportFixture(t, config.RoleHypervisor, savedTpl(tplLVName, "proj", ""))
-	hvSrv := httptest.NewTLSServer(hv.srv)
+	hvSrv := httptest.NewUnstartedServer(hv.srv)
+	offerDaemon(hvSrv)
+	hvSrv.StartTLS()
 	t.Cleanup(hvSrv.Close)
 	pool := x509.NewCertPool()
 	pool.AddCert(hvSrv.Certificate())

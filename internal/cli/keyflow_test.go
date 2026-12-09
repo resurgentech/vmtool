@@ -20,6 +20,7 @@ import (
 
 	"github.com/resurgentech/keyclient/keyclienttest"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/storeclient"
 )
 
@@ -545,10 +546,22 @@ func TestKeyStatus(t *testing.T) {
 	}
 }
 
-// fakeTLS makes a TLS server answering by path; returns it and its pool.
+// fakeTLS makes a daemon stand-in answering by path; returns it and its pool.
 func fakeTLS(t *testing.T, good string, h func(path string) (int, string)) (*httptest.Server, *x509.CertPool) {
 	t.Helper()
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return startFakeTLS(t, good, h, true)
+}
+
+// fakeStoreTLS is the same stand-in on the store policy. A default Go
+// server offers the hybrid the store client requires.
+func fakeStoreTLS(t *testing.T, good string, h func(path string) (int, string)) (*httptest.Server, *x509.CertPool) {
+	t.Helper()
+	return startFakeTLS(t, good, h, false)
+}
+
+func startFakeTLS(t *testing.T, good string, h func(path string) (int, string), daemon bool) (*httptest.Server, *x509.CertPool) {
+	t.Helper()
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+good {
 			w.WriteHeader(401)
 			return
@@ -558,6 +571,10 @@ func fakeTLS(t *testing.T, good string, h func(path string) (int, string)) (*htt
 		w.WriteHeader(code)
 		_, _ = w.Write([]byte(body))
 	}))
+	if daemon {
+		ts.TLS = labtls.Daemon(nil)
+	}
+	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	pool := x509.NewCertPool()
 	pool.AddCert(ts.Certificate())
@@ -585,7 +602,7 @@ func TestKeyCheckRows(t *testing.T) {
 	hv3, _ := fakeTLS(t, key, func(p string) (int, string) { return 404, "" }) // old daemon: no route, after auth
 	dead := httptest.NewTLSServer(http.NotFoundHandler())
 	dead.Close()
-	store, _ := fakeTLS(t, key, func(p string) (int, string) { return 200, `{"name":"alice@laptop"}` })
+	store, _ := fakeStoreTLS(t, key, func(p string) (int, string) { return 200, `{"name":"alice@laptop"}` })
 
 	certPath := filepath.Join(t.TempDir(), "local.pem")
 	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: local.Certificate().Raw}), 0o600); err != nil {

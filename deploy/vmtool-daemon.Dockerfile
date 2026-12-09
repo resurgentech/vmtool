@@ -16,7 +16,7 @@
 
 ARG VMTOOL_DAEMON_BUILD_BASE=ubuntu:22.04
 
-FROM golang:1.25.14-bookworm AS go
+FROM golang:1.27.3-bookworm AS go
 
 FROM ${VMTOOL_DAEMON_BUILD_BASE} AS build
 RUN apt-get update \

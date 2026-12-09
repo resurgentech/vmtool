@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"io"
@@ -54,6 +55,7 @@ func newFakeAPI(t *testing.T, version string, h http.HandlerFunc) *fakeAPI {
 		}
 		h(w, r)
 	}))
+	f.srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024}}
 	f.srv.StartTLS()
 	t.Cleanup(f.srv.Close)
 	f.pool = x509.NewCertPool()

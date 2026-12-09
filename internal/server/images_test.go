@@ -872,6 +872,7 @@ func newE2E(t *testing.T, image []byte) *e2e {
 	})
 	log := &authLog{next: h}
 	srv := httptest.NewUnstartedServer(log)
+	offerDaemon(srv)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	cas := x509.NewCertPool()

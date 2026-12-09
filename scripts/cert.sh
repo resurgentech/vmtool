@@ -114,14 +114,15 @@ mkdir -p "$tlsdir"
 tmp=$(mktemp -d "$tlsdir/.cert.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-  -keyout "$tmp/key" -out "$tmp/csr" -subj "/CN=$fqdn" 2>/dev/null \
-  || die "openssl could not create the key and CSR."
+openssl genpkey -algorithm ML-DSA-87 -out "$tmp/key" \
+  || die "openssl could not create the ML-DSA-87 key."
+openssl req -new -key "$tmp/key" -out "$tmp/csr" -subj "/CN=$fqdn" 2>/dev/null \
+  || die "openssl could not create the CSR."
 
 # Random positive 128-bit serial (-CAcreateserial would write beside /dev/fd).
 serial="0x1$(head -c 15 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
-openssl x509 -req -in "$tmp/csr" -days "$days" -set_serial "$serial" \
+openssl x509 -req -in "$tmp/csr" -days "$days" -sha384 -set_serial "$serial" \
   -CA <(bao kv get -field=string "$bao_path/crt") \
   -CAkey <(bao kv get -field=string "$bao_path/key") \
   -extfile <(printf '%s\n' \

@@ -15,6 +15,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/api"
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/remote"
 	"github.com/resurgentech/vmtool/internal/storeclient"
 )
@@ -46,7 +47,7 @@ type pushDaemon struct {
 func newPushDaemon(t *testing.T, blob []byte) *pushDaemon {
 	t.Helper()
 	d := &pushDaemon{blob: blob}
-	d.ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	d.ts = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		d.requests = append(d.requests, r.Method+" "+r.URL.String()+" "+fmt.Sprint(r.Header))
@@ -93,6 +94,8 @@ func newPushDaemon(t *testing.T, blob []byte) *pushDaemon {
 			fail(404, "no such route")
 		}
 	}))
+	d.ts.TLS = labtls.Daemon(nil)
+	d.ts.StartTLS()
 	t.Cleanup(d.ts.Close)
 	d.pool = x509.NewCertPool()
 	d.pool.AddCert(d.ts.Certificate())

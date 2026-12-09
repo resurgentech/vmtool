@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/resurgentech/vmtool/internal/labtls"
 )
 
 // TunnelProtocol is the Upgrade token of GET /v1/hosts/{host}/vms/{name}/tunnel.
@@ -38,10 +40,8 @@ func Dial(ctx context.Context, baseURL, host, vm, token string, tlsConfig *tls.C
 	} else {
 		tc = &tls.Config{}
 	}
+	tc = labtls.Daemon(tc)
 	tc.NextProtos = []string{"http/1.1"}
-	if tc.MinVersion < tls.VersionTLS12 {
-		tc.MinVersion = tls.VersionTLS12
-	}
 	tr := &http.Transport{
 		Proxy:             nil, // direct: the daemon is on the lab network
 		DialContext:       (&net.Dialer{Timeout: 10 * time.Second}).DialContext,

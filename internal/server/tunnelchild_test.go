@@ -109,6 +109,7 @@ func runTunnelChild(t *testing.T, bearer string) (stdout, stderr string) {
 	rec := &recorder{}
 	ts := httptest.NewUnstartedServer(rec.wrap(h))
 	ts.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}
+	offerDaemon(ts)
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
 

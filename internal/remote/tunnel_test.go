@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/resurgentech/vmtool/internal/labtls"
 )
 
 // Test token only; never a real token.
@@ -56,6 +58,7 @@ func fakeDaemon(t *testing.T, http2 bool, status int, errBody string) (*httptest
 		io.CopyBuffer(struct{ io.Writer }{c}, struct{ io.Reader }{c}, buf)
 	}))
 	srv.EnableHTTP2 = http2
+	srv.TLS = labtls.Daemon(nil)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	pool := x509.NewCertPool()

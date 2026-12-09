@@ -18,6 +18,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/resurgentech/keyclient/keylist"
+	"github.com/resurgentech/vmtool/internal/labtls"
 	"github.com/resurgentech/vmtool/internal/store/blob"
 	"github.com/resurgentech/vmtool/internal/store/db"
 	"github.com/resurgentech/vmtool/internal/storeapi"
@@ -161,7 +162,7 @@ func (s *Server) httpServer() (*http.Server, error) {
 		if err != nil {
 			return nil, fmt.Errorf("load tls_cert/tls_key: %w", err)
 		}
-		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}
+		srv.TLSConfig = labtls.Daemon(&tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}})
 	}
 	return srv, nil
 }

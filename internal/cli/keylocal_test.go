@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/labtls"
 )
 
 // localSvc is a TLS listener on 127.0.0.1 that accepts exactly good at
@@ -21,7 +22,7 @@ import (
 func localSvc(t *testing.T, good string) (listen, certPath string, reqs *atomic.Int32) {
 	t.Helper()
 	reqs = new(atomic.Int32)
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqs.Add(1)
 		if r.Header.Get("Authorization") != "Bearer "+good {
 			w.WriteHeader(401)
@@ -29,6 +30,8 @@ func localSvc(t *testing.T, good string) (listen, certPath string, reqs *atomic.
 		}
 		_, _ = w.Write([]byte("{}"))
 	}))
+	ts.TLS = labtls.Daemon(nil)
+	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	certPath = filepath.Join(t.TempDir(), "svc.pem")
 	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0o600); err != nil {
