@@ -114,7 +114,9 @@ mkdir -p "$tlsdir"
 tmp=$(mktemp -d "$tlsdir/.cert.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-openssl genpkey -algorithm ML-DSA-87 -out "$tmp/key" \
+# Go loads a seed-only ML-DSA key. The default PKCS#8 holds the seed and the
+# expanded key, and crypto/x509 refuses that.
+openssl genpkey -algorithm ML-DSA-87 -provparam ml-dsa.output_formats=seed-only -out "$tmp/key" \
   || die "openssl could not create the ML-DSA-87 key."
 openssl req -new -key "$tmp/key" -out "$tmp/csr" -subj "/CN=$fqdn" 2>/dev/null \
   || die "openssl could not create the CSR."
