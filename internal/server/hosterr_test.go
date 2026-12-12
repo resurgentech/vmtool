@@ -17,6 +17,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/config"
 	"github.com/resurgentech/vmtool/internal/hosts"
 	"github.com/resurgentech/vmtool/internal/remote"
+	"github.com/resurgentech/vmtool/pkg/vmtool"
 	"github.com/resurgentech/vmtool/spec"
 )
 
@@ -126,6 +127,12 @@ func forwardOps(t *testing.T) map[string][2]string {
 // host refuses the connection, and 504 host_timeout when it does not answer.
 func TestForwardedOperationsReportAHostThatIsDown(t *testing.T) {
 	t.Chdir(t.TempDir())
+	// exportTemplate checks the image login before it asks the host. The
+	// name in these requests is web. Planting the record lets a down host
+	// still answer 502 or 504.
+	if err := vmtool.WriteImageCred("web", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 	ops := forwardOps(t)
 	var names []string
 	for id := range ops {

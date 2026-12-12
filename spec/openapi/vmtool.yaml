@@ -1435,6 +1435,15 @@ paths:
         room in the pool: 409. A VM that is not found: 404. The 201 body's
         `extra_disks` lists the VM's other disks, which are not part of the
         template.
+        On a workstation, a save may also carry `credential`: `username` and
+        `password` both non-empty, and `private_key` and `public_key` both
+        present and non-empty or both absent. The VM's credential folder and
+        `credential` together are 400 and no volume is made; neither source is
+        400 and no volume is made; one source is recorded under
+        `.images/<name>/` before the host is asked. `credential` is not
+        forwarded. The daemon ignores it, does not log it, and does not write
+        it. A prepare on a workstation is 400 when `.images/<name>/` has no
+        login, and it does not take a new login. This route does not prompt.
       requestBody:
         required: true
         content:
@@ -1522,7 +1531,9 @@ paths:
         count as `size`; `sha256` only when the digest is known: with
         `hash=true` the daemon reads the volume once, unless the digest is
         already recorded, and records it on the volume and the template) or
-        one `error`. Bodies are never logged.
+        one `error`. Bodies are never logged. A workstation answers 400
+        before it asks the host when `.images/<name>/` has no login. The
+        route does not take a new login and it does not prompt.
       parameters:
         - name: name
           in: path
@@ -1835,6 +1846,37 @@ paths:
         '500': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/HostUnreachable' }
         '504': { $ref: '#/components/responses/HostTimeout' }
+  /v1/images/{name}/credential:
+    parameters:
+      - $ref: '#/components/parameters/ImageName'
+    put:
+      operationId: putImageCredential
+      x-vmtool-workstation-only: true
+      summary: Record the login for an image
+      description: >
+        Writes the login `images creds` writes, for `{name}` (one trailing
+        `.qcow2` stripped, so `ubuntu2404` and `ubuntu2404.qcow2` are one
+        record). `username` and `password` are both required and non-empty.
+        `private_key` and `public_key` are both present and non-empty, or both
+        absent (both empty is a password-only record); a half pair is 400 and
+        nothing is written. A missing or invalid body is 400, and the message
+        names the field. An invalid `{name}` is 400 before anything is written.
+        The answer is 204 and does not echo the password or either key. This
+        route does not upload image bytes and does not open libvirt. In store
+        mode the same record is sealed for the image when the store holds it.
+        Served by the workstation only: on a server whose config.yml role is hypervisor this operation answers 403 "served by the workstation" before reading the body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImageCredentialInput' }
+      responses:
+        '204':
+          description: recorded; the body is empty and does not echo the secret
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/WorkstationOnly' }
+        '500': { $ref: '#/components/responses/Error' }
   /v1/playbooks:
     get:
       operationId: listPlaybooks
@@ -2855,12 +2897,28 @@ components:
       description: >
         What to make a template from: exactly one of `image` (with an optional
         `pool`) or `from_vm` (with `name`, and optionally `replace`).
+        `credential` is optional and goes with `from_vm` on a workstation.
       properties:
         image: { type: string, description: "build the image template of this image" }
         pool: { type: string, description: "with image: the thin pool; omitted is the host's default pool" }
         from_vm: { type: string, description: "save this VM (shut off, boot disk on a thin pool) as a project template" }
         name: { type: string, description: "with from_vm: the template's name, a plain image name" }
         replace: { type: boolean, description: "with from_vm: replace the saved template of that name; never an image template or a cached image" }
+        credential:
+          $ref: '#/components/schemas/ImageCredentialInput'
+          description: "with from_vm, on a workstation: the login to record when the VM has no credential folder. Not forwarded to the daemon."
+    ImageCredentialInput:
+      type: object
+      required: [username, password]
+      description: >
+        A login to record for an image. `username` and `password` are both
+        non-empty. `private_key` and `public_key` are both set and non-empty,
+        or both omitted (or both empty, a password-only record).
+      properties:
+        username: { type: string, maxLength: 65536 }
+        password: { type: string, maxLength: 65536 }
+        private_key: { type: string, maxLength: 65536 }
+        public_key: { type: string, maxLength: 65536 }
     ImageManifestEntry:
       type: object
       required: [name, foreign]

@@ -82,8 +82,6 @@ const (
 	fNetType
 	fNetSource
 	fMacvtapMode
-	fSSHUser
-	fSSHPass
 	fPlaybook
 	fNoclone
 	fFirmware
@@ -279,10 +277,17 @@ type model struct {
 	// refresh (app.Service.AllNotes); nil when the store was not read.
 	notes map[app.VMRef]app.VMNotes
 	// save-as-template prompt (modeSaveTemplate): the VM, the name typed so far
-	// and whether it replaces a saved template of that name.
+	// and whether it replaces a saved template of that name. When the VM has
+	// no credential folder, saveStep walks user, user again, password, and
+	// password again. The password is shown masked.
 	saveRef     app.VMRef
 	saveName    string
 	saveReplace bool
+	saveStep    int
+	saveUser    string
+	saveUser2   string
+	savePass    string
+	savePass2   string
 	// confirmBack is the view a cancelled confirm returns to (the VM list unless set).
 	confirmBack viewMode
 }
@@ -897,8 +902,6 @@ func (m model) enterCreateMode() (tea.Model, tea.Cmd) {
 		{label: "Net type", kind: fieldSelect, options: []string{"nat", "bridge", "direct"}},
 		{label: "Net source", kind: fieldSelect, options: networks},
 		{label: "Macvtap mode", kind: fieldSelect, options: []string{"bridge", "vepa", "private", "passthrough"}, hidden: true},
-		{label: "SSH user", def: "packer", kind: fieldText},
-		{label: "SSH pass", def: "packer", kind: fieldText},
 		{label: "Playbook", kind: fieldSelect, options: pbOptions},
 		{label: "Noclone", kind: fieldSelect, options: []string{"false", "true"}},
 		{label: "Firmware", kind: fieldSelect, options: []string{"efi", "bios"}},
@@ -1181,8 +1184,6 @@ func (m model) createInput() (in app.CreateVMInput, ok bool, err error) {
 		NetType:         m.formValues[fNetType],
 		NetSource:       strings.TrimSpace(m.formValues[fNetSource]),
 		MacvtapMode:     m.formValues[fMacvtapMode],
-		SSHUser:         strings.TrimSpace(m.formValues[fSSHUser]),
-		SSHPass:         strings.TrimSpace(m.formValues[fSSHPass]),
 		Playbook:        playbookName,
 		Noclone:         m.formValues[fNoclone] == "true",
 		Firmware:        m.formValues[fFirmware],

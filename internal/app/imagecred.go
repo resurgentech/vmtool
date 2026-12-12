@@ -33,21 +33,27 @@ const (
 // ImageCredInput is what a command was given. A Set field is an explicit
 // flag, including an explicit empty one; an empty string with Set false was
 // not on the command line. The environment is not part of this value.
+// Inline is a complete record from REST. NoEnv skips VMTOOL_SSH_*: the
+// workstation sets it so a save with no folder and no object does not read
+// the server's environment. The CLI leaves both unset.
 type ImageCredInput struct {
-	CredsDir string
-	User     string
-	Pass     string
-	KeyDir   string
-	CredsSet bool
-	UserSet  bool
-	PassSet  bool
-	KeySet   bool
+	CredsDir  string
+	User      string
+	Pass      string
+	KeyDir    string
+	CredsSet  bool
+	UserSet   bool
+	PassSet   bool
+	KeySet    bool
+	Inline    vmtool.ImageCredential
+	InlineSet bool
+	NoEnv     bool
 }
 
 // NeedsPrompt reports that nothing was supplied and the environment is
 // empty, so a tty caller may ask. The app itself never prompts.
 func (in ImageCredInput) NeedsPrompt() bool {
-	if in.CredsSet || in.CredsDir != "" || in.UserSet || in.PassSet || in.KeySet {
+	if in.CredsSet || in.CredsDir != "" || in.UserSet || in.PassSet || in.KeySet || in.InlineSet || in.NoEnv {
 		return false
 	}
 	return os.Getenv(envSSHUser) == "" && os.Getenv(envSSHPass) == "" && os.Getenv(envSSHKeyDir) == ""
@@ -121,12 +127,37 @@ func (s *Service) PushSuppliedImage(ctx context.Context, path, name string, in I
 	return img, nil
 }
 
+// inlineImageCred checks a record REST already holds. Errors name the field
+// and never include a value.
+func inlineImageCred(c vmtool.ImageCredential) (vmtool.ImageCredential, error) {
+	if c.Username == "" {
+		return vmtool.ImageCredential{}, errors.New("username is empty")
+	}
+	if c.Password == "" {
+		return vmtool.ImageCredential{}, errors.New("password is empty")
+	}
+	if (c.PrivateKey == "") != (c.PublicKey == "") {
+		return vmtool.ImageCredential{}, errors.New("private_key and public_key must both be present or both be absent")
+	}
+	return c, nil
+}
+
 func resolveImageCred(op string, in ImageCredInput) (vmtool.ImageCredential, error) {
 	creds := in.CredsSet || in.CredsDir != ""
 	flags := in.UserSet || in.PassSet || in.KeySet
 	// Before any directory is opened, and before the environment is read.
 	if creds && flags {
 		return vmtool.ImageCredential{}, &ImageCredUsageError{Op: op}
+	}
+	if in.InlineSet {
+		if creds || flags {
+			return vmtool.ImageCredential{}, invalid(op, errors.New("a credential object cannot be combined with --creds or --ssh-*"))
+		}
+		c, err := inlineImageCred(in.Inline)
+		if err != nil {
+			return vmtool.ImageCredential{}, invalid(op, err)
+		}
+		return c, nil
 	}
 	if creds {
 		if in.CredsDir == "" {
@@ -160,6 +191,9 @@ func resolveImageCred(op string, in ImageCredInput) (vmtool.ImageCredential, err
 			c.PrivateKey, c.PublicKey = priv, pub
 		}
 		return c, nil
+	}
+	if in.NoEnv {
+		return vmtool.ImageCredential{}, invalid(op, errors.New("no image credential supplied"))
 	}
 	user := os.Getenv(envSSHUser)
 	pass := os.Getenv(envSSHPass)
@@ -377,6 +411,7 @@ func recordSavedLogin(host, vm, name string, in ImageCredInput) error {
 	const op = "templates save"
 	creds := in.CredsSet || in.CredsDir != ""
 	flags := in.UserSet || in.PassSet || in.KeySet
+	supplied := creds || flags || in.InlineSet
 	if creds && flags {
 		return &ImageCredUsageError{Op: op}
 	}
@@ -384,7 +419,7 @@ func recordSavedLogin(host, vm, name string, in ImageCredInput) error {
 	st, err := os.Lstat(dir)
 	switch {
 	case err == nil && st.IsDir():
-		if creds || flags {
+		if supplied {
 			return invalid(op, fmt.Errorf("%s is the login; do not also pass --creds or --ssh-*", dir))
 		}
 		c, rerr := readSupplyDir(dir)

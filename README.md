@@ -396,12 +396,16 @@ in `packer_images` copies its image to `$VMTOOL_IMAGE_DIR` (default
 
 ### The image and credential store (optional)
 
-`vmtool-store` is a separate service (`cmd/vmtool-store`) that keeps two
-things in one place: base images, and each guest's credentials (the VM's
-user, password and SSH key, and the same for metal machines). Without it,
-images live in `image_dir` and credentials in `.machines/` on the machine
-that created the VM, as before. The store is optional; nothing below is
-needed to use vmtool.
+`vmtool-store` is a separate service (`cmd/vmtool-store`) that keeps base
+images, the login that goes with each image, and each guest's credentials
+(the VM's user, password and SSH key, and the same for metal machines). An
+image's login is keyed by the image name with one trailing `.qcow2`
+stripped. On this machine that record is `.images/<name>/`, which is the
+cache when the store holds the image. `create` copies it into the new VM's
+`.machines` folder. The password is not in the qcow and not in an LVM tag.
+Without the store, images live in `image_dir` and credentials in `.images/`
+and `.machines/` on the machine that created the VM. The store is optional;
+nothing below is needed to use vmtool.
 
 **The store token opens every guest's credentials.** A token that the store
 accepts can read the password and private key of every VM and metal machine
@@ -444,11 +448,13 @@ credentials or base images, by one authenticated `GET /v1/whoami` with a
 
 - **Store reachable: store mode.** Credentials, metal records and base
   images come from the store. `.machines/<vm>.<host>.vmtool/` is a cache of
-  the store's record (still 0700/0600, and plain `ssh`, `scp` and Ansible
-  still read the key from it).
+  the store's record for that VM (still 0700/0600, and plain `ssh`, `scp`
+  and Ansible still read the key from it). `.images/<name>/` is the cache
+  of that image's login. `create` copies the image login into the new VM's
+  folder.
 - **Not configured, no token, or not reachable: local mode.** Credentials
-  stay in `.machines/` and images come from `image_dir` and the local pools,
-  uploaded to the daemon as before. When `server:` is set, one stderr line
+  stay in `.machines/` and `.images/`, and images come from `image_dir` and
+  the local pools, uploaded to the daemon as before. When `server:` is set, one stderr line
   says so: `proxy.example unreachable: using this machine's .machines/
   and image_dir` (with the host of your `server.url`; a missing or unusable
   token gives the same ending with the reason in place of `unreachable`).
@@ -1764,22 +1770,26 @@ alone; it breaks when the VM is customised.
    4). *If not met:* clones replay a dirty filesystem journal, or all share the
    identity of that last boot. Booting the build VM *after* `save` is fine: the
    template is a snapshot and does not change.
-2. **A login create can use: the user and password create is told, with
-   password SSH allowed, and passwordless sudo.** A new VM has no credentials
-   folder (create forgets any left by an earlier VM of the name, `forgetCreds`
-   in `internal/app/create.go`), so create logs in with `--ssh-user` and
-   `--ssh-pass`, which default to `packer` and `packer` (`defaultedAuth` in
-   `pkg/vmtool/ssh.go`, reached through `ResolveVMAuth`), by password
-   (ansible's `ansible_ssh_pass`, so `sshpass` on the machine running create),
-   and runs the grow step and any playbook with become
-   (`ansible_become: true`, `pkg/vmtool/inventory.go`). So: **do not run
-   `setup_bot.yml` on a template's VM** (it deletes `packer` and installs
+2. **A login the image already carries, with password SSH allowed, and
+   passwordless sudo.** An image carries one login. Create copies it into
+   the new VM's `.machines/<vm>.<host>.vmtool/` folder (create still forgets
+   a folder left by an earlier VM of the name, `forgetCreds` in
+   `internal/app/create.go`) and does not fall through to a built-in login.
+   Every clone of that image shares the login, including the key when the
+   record has one. The password is not in the qcow and not in an LVM tag.
+   Record it with `vmtool images creds <name>` before the first create.
+   Create logs in as that user, by password (ansible's `ansible_ssh_pass`,
+   so `sshpass` on the machine running create), and runs the grow step and
+   any playbook with become (`ansible_become: true`,
+   `pkg/vmtool/inventory.go`). So: **do not run `setup_bot.yml` on a
+   template's VM** (it deletes the image's user and installs
    `/etc/ssh/sshd_config.d/01-vmtool-no-password.conf`, which turns password
    login off), and keep `ssh_pwauth: true` from
-   `/etc/cloud/cloud.cfg.d/99-vmtool.cfg`. A template with another login needs
-   `--ssh-user` and `--ssh-pass` on every create. *If not met:* create fails at
-   the SSH wait with `<host>/<vm> did not accept SSH within ...` (`wait_ssh`);
-   the VM is left defined and running.
+   `/etc/cloud/cloud.cfg.d/99-vmtool.cfg`. *If not met:* create refuses
+   before it builds a VM when the image has no record, or fails at the SSH
+   wait with `<host>/<vm> did not accept SSH within ...` (`wait_ssh`) when
+   the recorded login is not the one the guest accepts; the VM is left
+   defined and running in that second case.
 3. **No machine identity: an empty `/etc/machine-id`**, and
    `/var/lib/dbus/machine-id` a link to it or absent. vmtool does not
    regenerate it: systemd makes a new one at first boot only when the file is

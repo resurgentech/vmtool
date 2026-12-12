@@ -315,6 +315,12 @@ func (h *handlers) forwardExport(w http.ResponseWriter, r *http.Request, host, n
 		writeExportStatus(w, http.StatusBadRequest, badTemplateName(name))
 		return
 	}
+	// The login templates save recorded, before this host is asked. The
+	// daemon's own export path does not call this.
+	if err := h.svc.PrefaceExportLogin(name); err != nil {
+		writeExportStatus(w, statusFor(err), err.Error())
+		return
+	}
 	m, done, err := h.hosts.WithToken(requestToken(r.Context())).Resolve(host)
 	if err != nil {
 		writeExportStatus(w, statusFor(err), err.Error())

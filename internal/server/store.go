@@ -20,7 +20,8 @@ const warningsHeader = "X-Vmtool-Warnings"
 // that request; no other operation pays for the probe. Keyed by operationId.
 var storeOperations = map[string]bool{
 	"createVM": true, "createTemplate": true, "deleteVM": true, "execVM": true, "runPlaybook": true, "resizeDisk": true,
-	"listMachines": true, "addMachine": true, "getMachine": true, "removeMachine": true,
+	"putImageCredential": true,
+	"listMachines":       true, "addMachine": true, "getMachine": true, "removeMachine": true,
 	"rebootMachine": true, "execMachine": true, "runMachinePlaybook": true,
 }
 

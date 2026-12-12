@@ -1,12 +1,27 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
+
+// plantVMLogin is the shut-off VM's folder, so save uses it and does not ask.
+func plantVMLogin(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	dir := vmtool.CredsDir("veritech01", "vm1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "password.yml"), []byte("username: bot\npassword: PLACEHOLDER-not-a-secret-7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // tplFake (templates_test.go) as a host that can save: VM "vm1" is shut off,
 // any other is running.
@@ -52,6 +67,7 @@ func typeText(t *testing.T, m model, s string) model {
 // W on a shut-off VM asks for a name; enter saves it on the VM's own host and
 // the log says what was left out.
 func TestSaveTemplateKeyPromptsAndSaves(t *testing.T) {
+	plantVMLogin(t)
 	m, hv := saveModel(t)
 	next, _ := m.Update(key("W"))
 	m = next.(model)
@@ -80,6 +96,7 @@ func TestSaveTemplateKeyPromptsAndSaves(t *testing.T) {
 }
 
 func TestSaveTemplateKeyReplaceAndCancel(t *testing.T) {
+	plantVMLogin(t)
 	m, hv := saveModel(t)
 	next, _ := m.Update(key("W"))
 	m = typeText(t, next.(model), "proj2")
@@ -135,5 +152,80 @@ func TestSaveTemplateKeyRefusals(t *testing.T) {
 	next, cmd = next.(model).Update(key("enter"))
 	if cmd != nil || len(hv.saved) != 0 {
 		t.Errorf("empty name: cmd %v saved %v", cmd, hv.saved)
+	}
+}
+
+// No VM folder: user and password, each confirmed once. A mismatch refuses
+// once and does not ask the host. A match records a password-only login and
+// then saves. The password is not shown.
+func TestSaveTemplateCollectsALoginWhenTheVMHasNone(t *testing.T) {
+	t.Chdir(t.TempDir())
+	m, hv := saveModel(t)
+	next, _ := m.Update(key("W"))
+	m = typeText(t, next.(model), "proj2")
+	next, cmd := m.Update(key("enter"))
+	m = next.(model)
+	if m.mode != modeSaveTemplate || cmd != nil || !strings.Contains(m.View(), "User:") {
+		t.Fatalf("enter with no folder: mode %v cmd %v\n%s", m.mode, cmd, m.View())
+	}
+	m = typeText(t, m, "bot")
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), "bot2")
+	next, cmd = m.Update(key("enter"))
+	m = next.(model)
+	if m.mode != modeList || cmd != nil || len(hv.saved) != 0 || len(m.log) == 0 ||
+		!strings.Contains(m.log[len(m.log)-1].title, "username does not match") {
+		t.Fatalf("user mismatch: mode %v cmd %v log %+v saved %v", m.mode, cmd, m.log, hv.saved)
+	}
+	if _, err := os.Stat(vmtool.ImagesDir); !os.IsNotExist(err) {
+		t.Errorf(".images after a mismatch: %v", err)
+	}
+
+	m, hv = saveModel(t)
+	next, _ = m.Update(key("W"))
+	m = typeText(t, next.(model), "proj2")
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), "bot")
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), "bot")
+	next, _ = m.Update(key("enter"))
+	const pass = "PLACEHOLDER-not-a-secret-10"
+	const other = "PLACEHOLDER-not-a-secret-11"
+	m = typeText(t, next.(model), pass)
+	if strings.Contains(m.View(), pass) || !strings.Contains(m.View(), "••••") {
+		t.Fatal("the password is shown")
+	}
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), other)
+	next, cmd = m.Update(key("enter"))
+	m = next.(model)
+	if m.mode != modeList || cmd != nil || len(hv.saved) != 0 ||
+		!strings.Contains(m.log[len(m.log)-1].title, "password does not match") ||
+		strings.Contains(m.log[len(m.log)-1].title, pass) {
+		t.Fatalf("password mismatch: mode %v log %+v saved %v", m.mode, m.log, hv.saved)
+	}
+
+	m, hv = saveModel(t)
+	next, _ = m.Update(key("W"))
+	m = typeText(t, next.(model), "proj2")
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), "bot")
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), "bot")
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), pass)
+	next, _ = m.Update(key("enter"))
+	m = typeText(t, next.(model), pass)
+	next, cmd = m.Update(key("enter"))
+	if cmd == nil {
+		t.Fatal("no command")
+	}
+	msg, ok := cmd().(cmdDoneMsg)
+	if !ok || msg.status != logStatusDone || strings.Join(hv.saved, "|") != "vm1 proj2" {
+		t.Fatalf("save: %+v saved %v", msg, hv.saved)
+	}
+	got, err := vmtool.ReadImageCred("proj2")
+	if err != nil || got.Username != "bot" || got.Password != pass || got.PrivateKey != "" {
+		t.Error("the saved login is not the password-only record")
 	}
 }

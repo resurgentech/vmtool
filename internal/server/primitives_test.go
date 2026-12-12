@@ -478,7 +478,7 @@ func TestWorkstationOnlySet(t *testing.T) {
 	want := []string{
 		"addMachine", "createVM", "execMachine", "execVM", "getInventory", "getMachine",
 		"listMachines", "listPlaybooks", "openMachineConsole", "openVMConsole",
-		"rebootMachine", "removeMachine", "resizeDisk", "runMachinePlaybook",
+		"putImageCredential", "rebootMachine", "removeMachine", "resizeDisk", "runMachinePlaybook",
 		"runPlaybook", "setVMComment",
 	}
 	if !reflect.DeepEqual(got, want) {

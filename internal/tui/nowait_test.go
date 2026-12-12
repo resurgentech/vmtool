@@ -14,9 +14,14 @@ func TestCreateFormWaitForAddress(t *testing.T) {
 	if f.label != "Wait for address" || len(f.options) != 2 || f.options[0] != "yes" || f.options[1] != "no" {
 		t.Fatalf("field = %+v, want Wait for address [yes no]", f)
 	}
+	for _, f := range m.formFields {
+		if f.label == "SSH user" || f.label == "SSH pass" || f.def == "packer" {
+			t.Errorf("create form still offers a packer login: %+v", f)
+		}
+	}
 	m.formValues[fName] = "web"
-	if in, ok, err := m.createInput(); err != nil || !ok || in.NoWait {
-		t.Fatalf("default: ok=%v err=%v NoWait=%v, want false", ok, err, in.NoWait)
+	if in, ok, err := m.createInput(); err != nil || !ok || in.NoWait || in.SSHUser != "" || in.SSHPass != "" {
+		t.Fatalf("default: ok=%v err=%v NoWait=%v user=%q", ok, err, in.NoWait, in.SSHUser)
 	}
 	m.formValues[fWait] = "no"
 	if in, _, _ := m.createInput(); !in.NoWait {

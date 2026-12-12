@@ -387,7 +387,17 @@ not echo the password or either key. `GET` returns the opened record. The VM
 `GET`, the image `GET` and the machine `GET` are the responses that carry a
 secret; a `PUT` does not echo one. `vmtool delete` and `create`'s replace
 call the VM `DELETE`. Deleting an image removes that credential row only when
-neither spelling of the image remains.
+neither spelling of the image remains. The workstation serves
+`PUT /v1/images/{name}/credential`, the same write as `images creds`: a
+missing or invalid body is 400, a hypervisor answers 403, the route uploads
+no bytes, and the 204 does not echo the secret. `createTemplate` save may
+carry a `credential` object. On the workstation the VM folder and that
+object are two sources (400, no volume), neither source is 400 and no
+volume, and one source is copied to `.images/<name>/` before the host is
+asked. The object is not forwarded. The daemon ignores it, does not log it,
+and does not write it. A workstation export or prepare is 400 when
+`.images/<name>/` has no login. Neither takes a new login, and REST does
+not prompt.
 
 ### The client's two modes
 

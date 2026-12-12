@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,9 @@ import (
 // SaveTemplate makes tmplMgr an app.TemplateSaver. The fake records the call
 // and answers a fixed saved template (or err).
 func (f *tmplMgr) SaveTemplate(vm, name string, replace bool) (app.SavedTemplate, error) {
+	if f.onSave != nil {
+		f.onSave()
+	}
 	f.rec("SaveTemplate %s %s %v", vm, name, replace)
 	if f.err != nil {
 		return app.SavedTemplate{}, f.err
@@ -153,6 +157,8 @@ func TestWorkstationForwardsSaveTemplate(t *testing.T) {
 	hv, pool, hvLog := hypervisor(t, m, callerToken)
 	ws := workstation(t, hv.URL, pool, callerToken, &handlers{})
 	body := `{"from_vm":"vm1","name":"proj2","replace":true}`
+	t.Setenv("VMTOOL_SSH_USER", "bot")
+	t.Setenv("VMTOOL_SSH_PASSWORD", "PLACEHOLDER-not-a-secret-10")
 	r := httptest.NewRequest("POST", "/v1/hosts/veritech01/templates", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+callerToken)
@@ -187,5 +193,131 @@ func TestWorkstationForwardsSaveTemplate(t *testing.T) {
 		if !strings.HasSuffix(s, " Bearer "+callerToken) {
 			t.Errorf("daemon saw %q, want the caller's bearer", s)
 		}
+	}
+}
+
+// A workstation save: the VM folder and a credential object are two sources
+// (400, no volume, no .images). The object alone is recorded before the host
+// is asked, and the daemon's request does not carry it. The server's
+// environment is not a source.
+func TestWorkstationSaveCredentialRules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("VMTOOL_SSH_USER", "bot")
+	t.Setenv("VMTOOL_SSH_PASSWORD", "PLACEHOLDER-not-a-secret-10")
+	const callerToken = "test-caller-token-91b7"
+	const pass = "PLACEHOLDER-not-a-secret-10"
+	m := &tmplMgr{rtMgr: newRTMgr(t)}
+	m.info.State = vmtool.StateShutoff
+	m.onSave = func() {
+		if _, err := os.Stat(filepath.Join(vmtool.ImagesDir, "proj2", "password.yml")); err != nil {
+			t.Errorf("login was not recorded before the host was asked: %v", err)
+		}
+	}
+	hv, pool, hvLog := hypervisor(t, m, callerToken)
+	hvLog.captureBody = true
+	ws := workstation(t, hv.URL, pool, callerToken, &handlers{})
+	post := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/v1/hosts/veritech01/templates", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+callerToken)
+		rec := httptest.NewRecorder()
+		ws.ServeHTTP(rec, r)
+		return rec
+	}
+	cred := `{"from_vm":"vm1","name":"proj2","credential":{"username":"bot","password":"` + pass + `"}}`
+
+	dir := vmtool.CredsDir("veritech01", "vm1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "password.yml"), []byte("username: bot\npassword: PLACEHOLDER-not-a-secret-7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := post(cred)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "is the login") || strings.Contains(rec.Body.String(), pass) {
+		t.Fatalf("two sources: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(strings.Join(m.got(), "|"), "SaveTemplate") {
+		t.Errorf("host was asked to save: %q", m.got())
+	}
+	if _, err := os.Stat(vmtool.ImagesDir); !os.IsNotExist(err) {
+		t.Errorf(".images exists after two sources: %v", err)
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	m.reset()
+	rec = post(cred)
+	if rec.Code != 201 || strings.Contains(rec.Body.String(), pass) {
+		t.Fatalf("credential only: %d %s", rec.Code, rec.Body)
+	}
+	got, err := vmtool.ReadImageCred("proj2")
+	if err != nil || got.Username != "bot" || got.Password != pass || got.PrivateKey != "" {
+		t.Error("the image login was not the password-only record")
+	}
+	if !strings.Contains(strings.Join(m.got(), "|"), "SaveTemplate vm1 proj2 false") {
+		t.Errorf("daemon calls %q", m.got())
+	}
+	for _, b := range hvLog.seenBodies() {
+		if strings.Contains(b, pass) || strings.Contains(b, "credential") {
+			t.Error("the daemon was sent the credential")
+		}
+	}
+
+	m.reset()
+	if err := os.RemoveAll(vmtool.ImagesDir); err != nil {
+		t.Fatal(err)
+	}
+	half := `{"from_vm":"vm1","name":"proj2","credential":{"username":"bot","password":"` + pass + `","private_key":"PLACEHOLDER-not-a-secret-11"}}`
+	rec = post(half)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "private_key") || strings.Contains(rec.Body.String(), pass) || strings.Contains(rec.Body.String(), "PLACEHOLDER-not-a-secret-11") {
+		t.Fatalf("half pair: %d %s", rec.Code, rec.Body)
+	}
+	if len(m.got()) != 0 {
+		t.Errorf("host was asked for a bad credential: %q", m.got())
+	}
+	if _, err := os.Stat(vmtool.ImagesDir); !os.IsNotExist(err) {
+		t.Errorf(".images exists after a half pair: %v", err)
+	}
+}
+
+// The daemon saves the disk and ignores a credential object: it does not log
+// it and it does not write .images.
+func TestDaemonIgnoresSaveCredential(t *testing.T) {
+	h, m := saveRoutes(t)
+	var logs bytes.Buffer
+	defer captureLogs(&logs)()
+	const pass = "PLACEHOLDER-not-a-secret-10"
+	body := `{"from_vm":"vm1","name":"proj2","credential":{"username":"bot","password":"` + pass + `"}}`
+	rec := do(h, "POST", "/v1/hosts/box/templates", body)
+	if rec.Code != 201 {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(logs.String(), pass) || strings.Contains(rec.Body.String(), pass) {
+		t.Error("the password reached a log or the response")
+	}
+	if _, err := os.Stat(vmtool.ImagesDir); !os.IsNotExist(err) {
+		t.Errorf("daemon wrote .images: %v", err)
+	}
+	if !strings.Contains(strings.Join(m.got(), "|"), "SaveTemplate vm1 proj2 false") {
+		t.Errorf("calls %q", m.got())
+	}
+}
+
+// A workstation prepare with no recorded login is 400 before the host builds.
+func TestWorkstationPrepareRequiresTheImageLogin(t *testing.T) {
+	t.Chdir(t.TempDir())
+	m := &tmplMgr{rtMgr: newRTMgr(t)}
+	res := hosts.NewWith("box", config.RoleWorkstation, nil, func() (app.Manager, func(), error) {
+		return m, func() {}, nil
+	})
+	h := handlerFor(&handlers{hosts: res, role: config.RoleWorkstation})
+	rec := do(h, "POST", "/v1/hosts/box/templates", `{"image":"img1"}`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "prepare_template:") || !strings.Contains(rec.Body.String(), "img1") || !strings.Contains(rec.Body.String(), "has no credential") {
+		t.Fatalf("prepare: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(strings.Join(m.got(), "|"), "PrepareTemplate") {
+		t.Errorf("host was asked: %q", m.got())
 	}
 }

@@ -3269,3 +3269,15 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `just generate` writes `<repo>/.images/<template>/password.yml` from the username and password it already passes to packer, before the push, and with no key file. The push is `vmtool images push --name <template>.qcow2 --creds .images/<template>`. It does not pass an `--ssh-*` flag.
 - A store that does not answer still falls back to `image_dir`, and the `.images/<template>/` directory is already there. Any other push failure still exits 1. The shape checks fail if the push, the fallback, or the order of the copy goes away.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I7 commit ref
+
+- The entry above landed as its own commit.
+- Commits: b82345dc6bff841f3f95620da0602c533b0ffb6c
+
+## 2026-12-11 — I8 workstation REST, TUI, and the text a reader sees
+
+- The workstation serves `PUT /v1/images/{name}/credential`, the same write as `images creds`. A missing or invalid body is 400. A hypervisor answers 403. The route uploads no bytes and the 204 does not echo the secret.
+- `createTemplate` save may carry a credential object. On the workstation the VM folder and that object are two sources (400, no volume), neither source is 400 and no volume, and one source is copied to `.images/<name>/` before the host is asked. The object is not forwarded. The daemon ignores it. A workstation export or prepare is 400 when `.images/<name>/` has no login. REST does not prompt and does not read `VMTOOL_SSH_*`.
+- The TUI save form asks for a user and a password, each confirmed once, only when the VM folder is absent. A mismatch refuses once. Create no longer offers a packer login.
+- Commits: the commit that adds this entry.

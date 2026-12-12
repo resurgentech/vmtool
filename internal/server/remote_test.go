@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -272,16 +274,29 @@ func seedCached(t *testing.T, poolDir, name string) {
 
 // authLog wraps a handler and records every request's Authorization header.
 type authLog struct {
-	mu    sync.Mutex
-	auths []string
-	next  http.Handler
+	mu          sync.Mutex
+	auths       []string
+	captureBody bool
+	bodies      []string
+	next        http.Handler
 }
 
 func (a *authLog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.auths = append(a.auths, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+	if a.captureBody && r.Body != nil {
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		a.bodies = append(a.bodies, string(b))
+	}
 	a.mu.Unlock()
 	a.next.ServeHTTP(w, r)
+}
+
+func (a *authLog) seenBodies() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.bodies...)
 }
 
 func (a *authLog) seen() []string {

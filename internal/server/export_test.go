@@ -715,6 +715,9 @@ func TestWorkstationForwardsExportAndBlob(t *testing.T) {
 		return m, m.Close, nil
 	})
 	ws := handlerFor(wsh)
+	if err := vmtool.WriteImageCred("proj", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 
 	evs := exportEvents(t, exportVia(ws, "hv1", "proj", "", "caller-token"))
 	end := evs[len(evs)-1]
@@ -739,6 +742,16 @@ func TestWorkstationForwardsExportAndBlob(t *testing.T) {
 	// a refusal is relayed as its status
 	if rec := blobVia(ws, "hv1", "nosuch", "caller-token"); rec.Code != 404 {
 		t.Errorf("forwarded 404: %d", rec.Code)
+	}
+	before := hv.em.ncalls("lookup")
+	if rec := exportVia(ws, "hv1", "nosuch", "", "caller-token"); rec.Code != 400 || !strings.Contains(rec.Body.String(), "has no credential") {
+		t.Errorf("missing login: %d %s", rec.Code, rec.Body)
+	}
+	if hv.em.ncalls("lookup") != before {
+		t.Error("the host was asked to export a template with no login")
+	}
+	if err := vmtool.WriteImageCred("nosuch", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
 	}
 	if rec := exportVia(ws, "hv1", "nosuch", "", "caller-token"); rec.Code != 404 {
 		t.Errorf("forwarded export 404: %d", rec.Code)

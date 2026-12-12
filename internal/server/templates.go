@@ -81,10 +81,21 @@ func (h *handlers) CreateTemplate(ctx context.Context, req api.CreateTemplateReq
 		return api.CreateTemplate400JSONResponse{ErrorJSONResponse: api.ErrorJSONResponse{Code: statusCode(400), Error: bad.Error()}}, nil
 	}
 	save := derefStr(b.FromVm) != ""
+	// The workstation reads the optional credential here, before the host is
+	// asked. The daemon leaves it zero: it does not log the object and it
+	// does not write it. Preface is in-process and is not forwarded.
+	var cred app.ImageCredInput
+	if save && h.role != config.RoleHypervisor {
+		var cerr error
+		cred, cerr = imageCredInput(b.Credential)
+		if cerr != nil {
+			return api.CreateTemplate400JSONResponse{ErrorJSONResponse: api.ErrorJSONResponse{Code: statusCode(400), Error: cerr.Error()}}, nil
+		}
+	}
 	v, err := h.withManager(ctx, req.Host, func(m app.Manager) (any, error) {
 		if save {
 			in := app.SaveTemplateInput{Host: req.Host, VM: derefStr(b.FromVm), Name: derefStr(b.Name),
-				Replace: b.Replace != nil && *b.Replace}
+				Replace: b.Replace != nil && *b.Replace, Cred: cred}
 			// The workstation records the login before it asks the host. The
 			// daemon saves the disk only; it does not read .images.
 			if h.role != config.RoleHypervisor {

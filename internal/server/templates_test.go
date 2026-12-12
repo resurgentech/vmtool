@@ -20,8 +20,9 @@ import (
 // anything: it is a fake.
 type tmplMgr struct {
 	*rtMgr
-	tpls []app.TemplateInfo
-	err  error
+	tpls   []app.TemplateInfo
+	err    error
+	onSave func()
 }
 
 func tplInfo(lv, name, origin string, stale bool) app.TemplateInfo {

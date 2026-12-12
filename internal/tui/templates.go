@@ -194,6 +194,17 @@ func (m model) viewTemplates() string {
 // Save a VM as a project template (W on a shut-off VM in the VM list): a name
 // prompt, then app.SaveTemplate on the VM's host. The host refuses a disk that
 // is not on a thin pool, and the log shows why. tab toggles replace.
+// When the VM's credential folder is absent, the form asks for a user and a
+// password, each confirmed once, and records that login. It does not ask for
+// a key. A mismatch refuses once and does not ask the host.
+
+const (
+	saveStepName = iota
+	saveStepUser
+	saveStepUser2
+	saveStepPass
+	saveStepPass2
+)
 
 // enterSaveTemplateMode asks for the template's name, or logs why the VM
 // cannot be saved when it is not shut off.
@@ -205,8 +216,25 @@ func (m model) enterSaveTemplateMode(vm vmRow) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.saveRef, m.saveName, m.saveReplace = ref, "", false
+	m.saveStep = saveStepName
+	m.saveUser, m.saveUser2, m.savePass, m.savePass2 = "", "", "", ""
 	m.mode = modeSaveTemplate
 	return m, nil
+}
+
+func (m *model) saveBuf() *string {
+	switch m.saveStep {
+	case saveStepUser:
+		return &m.saveUser
+	case saveStepUser2:
+		return &m.saveUser2
+	case saveStepPass:
+		return &m.savePass
+	case saveStepPass2:
+		return &m.savePass2
+	default:
+		return &m.saveName
+	}
 }
 
 func (m model) updateSaveTemplate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -218,33 +246,82 @@ func (m model) updateSaveTemplate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "tab":
 		m.saveReplace = !m.saveReplace
 	case "backspace":
-		if n := len(m.saveName); n > 0 {
-			m.saveName = m.saveName[:n-1]
+		p := m.saveBuf()
+		if n := len(*p); n > 0 {
+			*p = (*p)[:n-1]
 		}
 	case "enter":
-		if m.saveName == "" {
-			return m, nil
-		}
-		m.mode = modeList
-		return m.saveTemplate(m.saveRef, m.saveName, m.saveReplace)
+		return m.submitSaveStep()
 	default:
 		if len(k) == 1 {
-			m.saveName += k
+			*m.saveBuf() += k
 		}
 	}
 	return m, nil
 }
 
+// submitSaveStep advances the save form. An empty field stays. A bad name is
+// the app's refusal, with no password prompt. A confirm that differs refuses
+// once: no retry, no host call, no .images write.
+func (m model) submitSaveStep() (tea.Model, tea.Cmd) {
+	if *m.saveBuf() == "" {
+		return m, nil
+	}
+	switch m.saveStep {
+	case saveStepName:
+		if !vmtool.ValidImageName(m.saveName) {
+			m.mode = modeList
+			return m.saveTemplate(m.saveRef, m.saveName, m.saveReplace, app.ImageCredInput{})
+		}
+		if vmtool.HasVMCreds(m.saveRef.Host, m.saveRef.Name) {
+			m.mode = modeList
+			return m.saveTemplate(m.saveRef, m.saveName, m.saveReplace, app.ImageCredInput{})
+		}
+		m.saveStep = saveStepUser
+		return m, nil
+	case saveStepUser:
+		m.saveStep = saveStepUser2
+		return m, nil
+	case saveStepUser2:
+		if m.saveUser2 != m.saveUser {
+			return m.refuseSave("username does not match")
+		}
+		m.saveStep = saveStepPass
+		return m, nil
+	case saveStepPass:
+		m.saveStep = saveStepPass2
+		return m, nil
+	default:
+		if m.savePass2 != m.savePass {
+			return m.refuseSave("password does not match")
+		}
+		m.mode = modeList
+		return m.saveTemplate(m.saveRef, m.saveName, m.saveReplace, app.ImageCredInput{
+			User: m.saveUser, UserSet: true, Pass: m.savePass, PassSet: true,
+		})
+	}
+}
+
+func (m model) refuseSave(why string) (tea.Model, tea.Cmd) {
+	idx := m.addLog(fmt.Sprintf("save template %s as %s: %s", m.saveRef, m.saveName, why))
+	m.log[idx].status = logStatusError
+	m.mode = modeList
+	return m, nil
+}
+
 // saveTemplate saves ref as the template name on ref's host, then refreshes
-// the VM rows. The log line names the extra disks left out.
-func (m model) saveTemplate(ref app.VMRef, name string, replace bool) (tea.Model, tea.Cmd) {
+// the VM rows. The log line names the extra disks left out. Preface records
+// the login before the host is asked.
+func (m model) saveTemplate(ref app.VMRef, name string, replace bool, cred app.ImageCredInput) (tea.Model, tea.Cmd) {
 	idx := m.addLog(fmt.Sprintf("save template %s as %s...", ref, name))
 	svc := m.svc()
 	return m, func() tea.Msg {
 		var saved app.SavedTemplate
 		err := m.onHost(ref.Host, func(mgr app.Manager) error {
 			var err error
-			saved, err = svc.SaveTemplate(context.Background(), mgr, app.SaveTemplateInput{Host: ref.Host, VM: ref.Name, Name: name, Replace: replace})
+			saved, err = svc.SaveTemplate(context.Background(), mgr, app.SaveTemplateInput{
+				Host: ref.Host, VM: ref.Name, Name: name, Replace: replace, Preface: true, Cred: cred,
+			})
 			return err
 		})
 		title, status := fmt.Sprintf("save template %s as %s/%s (%s)", ref, ref.Host, name, saved.LV), logStatusDone
@@ -263,15 +340,38 @@ func (m model) viewSaveTemplate() string {
 	b.WriteString(promptStyle.Render("Save as template"))
 	b.WriteString("\n\n")
 	fmt.Fprintf(&b, "  VM:     %s (shut off; its boot disk is snapshotted, nothing else is touched)\n", m.saveRef)
-	fmt.Fprintf(&b, "  Name:   %s_\n", m.saveName)
+	fmt.Fprintf(&b, "  Name:   %s%s\n", m.saveName, saveCursor(m.saveStep == saveStepName))
+	if m.saveStep >= saveStepUser {
+		fmt.Fprintf(&b, "  User:   %s%s\n", m.saveUser, saveCursor(m.saveStep == saveStepUser))
+	}
+	if m.saveStep >= saveStepUser2 {
+		fmt.Fprintf(&b, "  User again: %s%s\n", m.saveUser2, saveCursor(m.saveStep == saveStepUser2))
+	}
+	if m.saveStep >= saveStepPass {
+		fmt.Fprintf(&b, "  Password: %s%s\n", strings.Repeat("•", len(m.savePass)), saveCursor(m.saveStep == saveStepPass))
+	}
+	if m.saveStep >= saveStepPass2 {
+		fmt.Fprintf(&b, "  Password again: %s%s\n", strings.Repeat("•", len(m.savePass2)), saveCursor(m.saveStep == saveStepPass2))
+	}
 	mark := " "
 	if m.saveReplace {
 		mark = "x"
 	}
 	fmt.Fprintf(&b, "  [%s] replace the saved template of that name (tab)\n\n", mark)
-	b.WriteString(helpStyle.Render("enter=save  tab=toggle replace  esc=cancel"))
+	help := "enter=save  tab=toggle replace  esc=cancel"
+	if m.saveStep != saveStepName && m.saveStep != saveStepPass2 {
+		help = "enter=next  tab=toggle replace  esc=cancel"
+	}
+	b.WriteString(helpStyle.Render(help))
 	b.WriteString("\n")
 	return b.String()
+}
+
+func saveCursor(on bool) string {
+	if on {
+		return "_"
+	}
+	return ""
 }
 
 // tuiExportCell is the EXPORT column: "-" with no export volume, else its

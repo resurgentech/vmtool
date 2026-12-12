@@ -453,6 +453,14 @@ func (s *Service) ExportTemplateToStore(ctx context.Context, m Manager, in Expor
 	return ExportedToStore{Image: img, Store: *pushed}, nil
 }
 
+// PrefaceExportLogin is the workstation's check before it asks a host to
+// export. The name is the one the client sent. A missing record is
+// KindInvalid. The daemon does not call this.
+func (s *Service) PrefaceExportLogin(name string) error {
+	_, err := requireSavedImageCred("export_template", name)
+	return err
+}
+
 // requireSavedImageCred reads the login templates save wrote. Export does not
 // prompt and does not invent one. A missing record refuses before the host
 // is asked to write the export volume.

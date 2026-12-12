@@ -42,7 +42,7 @@ var noVMChange = map[string]string{
 	"deleteReservation": "a reservation is in the network; the VM changes with its card (detachInterface)",
 	"setNetworkPeers":   "a network's link, not a VM", "deleteNetworkPeers": "a network's link, not a VM", "getUnderlay": "read",
 	"listBridges": "read", "listImages": "images, not VMs",
-	"deleteImage": "images", "uploadImage": "images", "fetchImage": "images",
+	"deleteImage": "images", "uploadImage": "images", "fetchImage": "images", "putImageCredential": "an image login, not a VM",
 	"getImageManifest": "images", "getImageBlob": "images", "getImagePath": "images",
 	"listPools": "read", "createPool": "a pool is not a VM",
 	"listTemplates": "templates", "createTemplate": "templates", "deleteTemplate": "templates", "exportTemplate": "templates",
