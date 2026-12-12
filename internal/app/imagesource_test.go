@@ -103,7 +103,8 @@ func TestCreateVMImageFromImageDir(t *testing.T) {
 
 	m := &storeVMs{}
 	err := createOn(t, &Service{Images: LocalImages{Dir: dir, Pools: pools}, ImageCachePath: cache}, m)
-	if err != nil || m.uploads != 1 || poolCalls != 1 {
+	// The existence probe looks the image up, then the upload looks again.
+	if err != nil || m.uploads != 1 || poolCalls != 2 {
 		t.Fatalf("folder upload: %v, %d uploads, %d pool calls", err, m.uploads, poolCalls)
 	}
 

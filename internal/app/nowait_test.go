@@ -65,6 +65,7 @@ func nwCreate(t *testing.T, m *nwVMs, svc *Service, in CreateVMInput) nwRun {
 	t.Chdir(t.TempDir())
 	r := nwRun{log: sshStub(t)}
 	in.Host, in.Name, in.Image = "jetfire", "web", "u.qcow2"
+	plantCreateLogin(t, in.Image, in.SSHUser, in.SSHPass)
 	in.OnProgress = func(ev ProgressEvent) { r.evs = append(r.evs, ev) }
 	r.info, r.err = svc.WithTunnel(appTunnel()).CreateVM(context.Background(), m, in)
 	return r

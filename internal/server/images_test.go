@@ -864,6 +864,9 @@ type e2e struct {
 func newE2E(t *testing.T, image []byte) *e2e {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred("ubuntu.qcow2", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 	pm := newPoolMgr(t)
 	res := hosts.NewWith("veritech01", config.RoleHypervisor, nil, func() (app.Manager, func(), error) { return pm, func() {}, nil })
 	manifest := filepath.Join(t.TempDir(), vmtool.ImageManifestFile)

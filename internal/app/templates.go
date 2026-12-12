@@ -82,7 +82,12 @@ type PrepareTemplateInput struct {
 	Host  string
 	Image string
 	// Pool is the thin pool; empty is the host's default pool.
-	Pool       string
+	Pool string
+	// Preface requires the image's recorded login before the host is asked
+	// to build. The CLI and a workstation server set it. The daemon's
+	// prepare leaves it false: that process does not read .images. It is
+	// not a JSON field and it is not forwarded.
+	Preface    bool
 	OnProgress ProgressFunc
 }
 
@@ -132,6 +137,22 @@ func (s *Service) PrepareTemplate(ctx context.Context, m Manager, in PrepareTemp
 		}
 		if !poolIsThin(pools, in.Pool) {
 			return TemplateInfo{}, invalid(op, fmt.Errorf("%q is not a thin pool on this host", in.Pool))
+		}
+	}
+	if in.Preface {
+		// Existence first, on a host that caches images. A local libvirt
+		// host is asked to build either way; the login is still required
+		// before that call. The login is not asked for a second time.
+		sha := ""
+		if _, ok := m.(ImageStore); ok {
+			var err error
+			sha, _, err = s.probeImage(ctx, m, CreateVMInput{Host: in.Host, Image: in.Image, OnProgress: in.OnProgress})
+			if err != nil {
+				return TemplateInfo{}, retag(op, err)
+			}
+		}
+		if _, err := s.resolveImageLogin(ctx, op, in.Image, sha); err != nil {
+			return TemplateInfo{}, err
 		}
 	}
 	if st, ok := m.(ImageStore); ok {

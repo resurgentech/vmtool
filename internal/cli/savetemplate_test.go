@@ -141,6 +141,11 @@ func TestTemplatesSaveLogin(t *testing.T) {
 	t.Setenv("VMTOOL_SSH_KEYDIR", "")
 	dir, calls := templatesFixture(t)
 	keep := map[string]bool{"vmtool templates save": true}
+	// The fixture plants an image login for prepare. This command must not
+	// write one of its own, so start from an empty .images.
+	if err := os.RemoveAll(vmtool.ImagesDir); err != nil {
+		t.Fatal(err)
+	}
 
 	r := runGate(t, dir, keep, "templates", "save", "veritech01/vm1", "proj2", "--creds", t.TempDir(), "--ssh-user", "bot")
 	if exitOf(r.err) != 2 || r.err.Error() != "templates save: --creds cannot be combined with --ssh-user, --ssh-pass, or --ssh-keydir" {

@@ -139,6 +139,7 @@ func notesCreate(t *testing.T, st *notesStore, m Manager, in CreateVMInput, note
 	t.Helper()
 	t.Chdir(t.TempDir())
 	in.Host, in.Name, in.Image = "hv1", "vm1", "img1"
+	plantCreateLogin(t, in.Image, "", "")
 	if !in.Noclone && in.OnProgress == nil {
 		in.NoWait = true
 	}
@@ -201,7 +202,10 @@ func TestCreateWritesOriginToStore(t *testing.T) {
 			if string(got) != string(exp) {
 				t.Errorf("origin %s, want %s", got, exp)
 			}
-			if len(lines) != 0 {
+			// The notes write succeeded. The copied login is pushed in the same
+			// breath, and this double has no credential route, so that push
+			// leaves the one credential notice and does not fail the create.
+			if len(lines) != 1 || !strings.Contains(lines[0], "credentials for hv1/vm1 are only on this machine") {
 				t.Errorf("lines %q", lines)
 			}
 		})
@@ -336,10 +340,13 @@ func TestCreateStoreFailsAfterDefine(t *testing.T) {
 		if m.defined.Name != "vm1" {
 			t.Fatalf("%d: not defined", code)
 		}
-		if len(lines) != 1 {
+		if len(lines) != 2 {
 			t.Fatalf("%d: lines %q", code, lines)
 		}
 		l := lines[0]
+		if !strings.Contains(lines[1], "credentials for hv1/vm1 are only on this machine") {
+			t.Errorf("%d: credential line %q", code, lines[1])
+		}
 		for _, want := range []string{"hv1/vm1", "origin", "comment", "not saved", "vmtool comment hv1/vm1"} {
 			if !strings.Contains(l, want) {
 				t.Errorf("%d: line %q lacks %q", code, l, want)

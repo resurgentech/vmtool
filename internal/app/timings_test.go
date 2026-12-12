@@ -38,6 +38,7 @@ func (f *clockVMs) WaitForIP(n string, d time.Duration) (string, error) {
 func timedCreate(t *testing.T, m *clockVMs) nwRun {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "u.qcow2", "", "")
 	r := nwRun{log: sshStub(t)}
 	r.info, r.err = (&Service{Now: m.clk.Now}).WithTunnel(appTunnel()).CreateVM(context.Background(), m, CreateVMInput{
 		Host: "jetfire", Name: "web", Image: "u.qcow2",
@@ -52,6 +53,7 @@ func TestCreateEventsAreStampedWithElapsedMS(t *testing.T) {
 	clk := newFakeClock()
 	m := &clockVMs{nwVMs: nwVMs{createVMs: createVMs{ip: "10.0.0.5"}}, clk: clk}
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "u.qcow2", "", "")
 	sshStub(t)
 	var evs []ProgressEvent
 	_, err := (&Service{Now: clk.Now}).WithTunnel(appTunnel()).CreateVM(context.Background(), m, CreateVMInput{

@@ -28,6 +28,7 @@ const uefiHint = "an image installed for BIOS does not boot under UEFI"
 func createWith(t *testing.T, firmware string) (*uefiVMs, error, []ProgressEvent) {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "u.qcow2", "", "")
 	m := &uefiVMs{}
 	var evs []ProgressEvent
 	// uefiVMs gets no address, so create fails at wait_ip; Define was called.

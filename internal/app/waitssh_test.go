@@ -37,6 +37,7 @@ func sshCreate(t *testing.T, svc *Service, in CreateVMInput) (error, []ProgressE
 	m := &sshVMs{createVMs{ip: "10.0.0.5"}}
 	var evs []ProgressEvent
 	in.Host, in.Name, in.Image = "jetfire", "web", "u.qcow2"
+	plantCreateLogin(t, in.Image, in.SSHUser, in.SSHPass)
 	in.OnProgress = func(ev ProgressEvent) { evs = append(evs, ev) }
 	_, err := svc.WithTunnel(appTunnel()).CreateVM(context.Background(), m, in)
 	return err, evs

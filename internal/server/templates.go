@@ -92,7 +92,13 @@ func (h *handlers) CreateTemplate(ctx context.Context, req api.CreateTemplateReq
 			}
 			return h.svc.SaveTemplate(ctx, m, in)
 		}
-		return h.guestSvc(ctx).PrepareTemplate(ctx, m, app.PrepareTemplateInput{Host: req.Host, Image: derefStr(b.Image), Pool: derefStr(b.Pool)})
+		prep := app.PrepareTemplateInput{Host: req.Host, Image: derefStr(b.Image), Pool: derefStr(b.Pool)}
+		// The workstation requires the recorded login before the host builds.
+		// The daemon prepares the disk only; it does not read .images.
+		if h.role != config.RoleHypervisor {
+			prep.Preface = true
+		}
+		return h.guestSvc(ctx).PrepareTemplate(ctx, m, prep)
 	})
 	if err != nil {
 		switch primKind(err) {

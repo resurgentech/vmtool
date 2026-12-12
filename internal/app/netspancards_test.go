@@ -239,6 +239,7 @@ func TestAttachOnAnUnregisteredNetworkRecordsNothing(t *testing.T) {
 func TestCreateWithACardOnAMemberNetwork(t *testing.T) {
 	e := memberEnv(t)
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "u.qcow2", "", "")
 	hv1 := e.hosts["hv1"]
 	in := CreateVMInput{Host: "hv1", Name: "web", Image: "u.qcow2", NoWait: true, Networks: []NetworkRequest{{Network: "net1"}}}
 	info, err := e.s.CreateVM(context.Background(), hv1, in)

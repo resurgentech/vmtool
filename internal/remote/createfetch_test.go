@@ -15,6 +15,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/storeapi"
 	"github.com/resurgentech/vmtool/internal/storeclient"
+	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
 
 const (
@@ -77,6 +78,9 @@ func TestCreateFetchTicketOnlyInRequestBody(t *testing.T) {
 	m := f.manager(t)
 
 	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred("u.qcow2", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 	var notes []string
 	svc := &app.Service{
 		Store: app.OpenStoreSession(store.URL, func() (string, error) { return "PLACEHOLDER-not-a-secret-1", nil },

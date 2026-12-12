@@ -182,6 +182,9 @@ func TestTemplateRoutesOnHostWithoutThinPools(t *testing.T) {
 // daemon, with the caller's bearer; the daemon's statuses come back.
 func TestWorkstationForwardsTemplates(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred("img1", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 	const callerToken = "test-caller-token-91b7"
 	m := &tmplMgr{rtMgr: newRTMgr(t), tpls: []app.TemplateInfo{tplInfo("vmtpl-aaaaaaaaaaaa", "img1", vmtool.TemplateOriginImage, true)}}
 	seedCached(t, m.pool, "img1")

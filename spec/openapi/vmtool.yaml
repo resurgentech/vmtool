@@ -178,7 +178,9 @@ paths:
         auto-undefined; delete it, or create with `no_wait` for a guest whose
         address or SSH vmtool cannot see. Every failure after the domain
         exists is 500. 400 if `no_wait` is combined with `playbook`. 409 if
-        the name is registered as a metal or alien machine.
+        the name is registered as a metal or alien machine. Create refuses
+        an image that has no recorded login, and copies that login into the
+        new VM's credential folder.
         Served by the workstation only: on a server whose config.yml role is hypervisor this operation answers 403 "served by the workstation" before reading the body.
 
         **Streamed create.** A request whose `Accept` header names

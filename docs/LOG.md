@@ -3246,3 +3246,15 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `templates export` refuses, before the host writes the volume, when `.images/<name>/` has no login. It does not take a new login and it does not prompt. A plain export leaves that folder as it is.
 - `--push` keeps today's byte rules and then stores the saved login with the image. The files stay in `.images/<name>/`. If the credential write fails after the bytes are accepted, the folder is marked pending, one notice is printed, and the command succeeds. The daemon's export handler is unchanged.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I5 commit ref
+
+- The entry above landed as its own commit.
+- Commits: f6927eaa06d9fd3dd866579acbb4cf22ab301fb4
+
+## 2026-12-11 — I6 create and prepare use the image login
+
+- Create refuses an image that has no recorded login, before a fetch, an upload, a template build, or a VM. The line names the image the user typed and tells them to run `images creds`. Create does not prompt and does not read `VMTOOL_SSH_USER`, `VMTOOL_SSH_PASSWORD`, or `VMTOOL_SSH_KEYDIR`. An explicit `--ssh-user` or `--ssh-pass` that differs from the record is refused before a clone.
+- A clone forgets the old VM folder, then copies the image login into `.machines/<vm>.<host>.vmtool/`. `--noclone` leaves an existing folder alone and copies only when that folder is absent. After the domain exists, that VM folder is pushed. A failed push marks it pending, prints the existing notice, and does not fail the create. The image record stays.
+- `templates prepare` on the CLI and the workstation requires the same record and does not ask for another. A hypervisor daemon prepares the disk only.
+- Commits: the commit that adds this entry.

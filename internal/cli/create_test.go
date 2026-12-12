@@ -101,6 +101,7 @@ func runCreate(t *testing.T, cfg string, args ...string) createRun {
 	testexec.Ansible(t)
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
+	plantImageLogin(t, "u.qcow2")
 	dir := writeWorkdir(t, "name: jetfire\n"+cfg+goodConfig(), "")
 	var out bytes.Buffer
 	root, e := rootFor(dir, &out, io.Discard)
@@ -219,6 +220,25 @@ func TestServiceGetsConfigWaits(t *testing.T) {
 	s := e.service("")
 	if s.IPTimeout != 45*time.Second || s.SSHTimeout != 50*time.Second {
 		t.Errorf("IPTimeout %s SSHTimeout %s", s.IPTimeout, s.SSHTimeout)
+	}
+}
+
+func TestCreateMissingImageLogin(t *testing.T) {
+	installCreateFake(t, "10.0.0.5")
+	testexec.Ansible(t)
+	t.Setenv(config.TokenEnv, gateToken)
+	t.Chdir(t.TempDir())
+	dir := writeWorkdir(t, "name: jetfire\n"+goodConfig(), "")
+	var out, errb bytes.Buffer
+	root, e := rootFor(dir, &out, &errb)
+	e.tunnelExe = stubTunnelExe
+	code, err := run(root, []string{"create", "jetfire/web", "ubuntu2404", "--inventory", ""}, &errb)
+	want := "create: image \"ubuntu2404\" has no credential: record one with `vmtool images creds ubuntu2404 --ssh-user USER --ssh-pass PASS`, or `--creds DIR`"
+	if code != 1 || err == nil || err.Error() != want {
+		t.Fatalf("exit %d err %v", code, err)
+	}
+	if strings.Contains(out.String(), "Usage:") || strings.Contains(errb.String(), "Usage:") {
+		t.Fatalf("usage dumped\nstdout:\n%s\nstderr:\n%s", out.String(), errb.String())
 	}
 }
 

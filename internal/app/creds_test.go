@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,13 +61,15 @@ func TestCreateVMForgetsByHostAndName(t *testing.T) {
 	mkCreds(t, vmtool.CredsDir("veritech01", "web"), "other")
 	mkCreds(t, filepath.Join(".machines", "10.0.0.5"), "ip")
 
+	plantCreateLogin(t, "u.qcow2", "", "")
 	m := &createVMs{ip: "10.0.0.5"}
 	info, err := stubSvc(t, &Service{}).CreateVM(context.Background(), m, CreateVMInput{Host: "jetfire", Name: "web", Image: "u.qcow2"})
 	if err != nil || info == nil || info.IP != "10.0.0.5" {
 		t.Fatalf("create: %+v, %v", info, err)
 	}
-	if exists(vmtool.CredsDir("jetfire", "web")) {
-		t.Fatal("stale creds for jetfire/web kept")
+	got, rerr := os.ReadFile(filepath.Join(vmtool.CredsDir("jetfire", "web"), "password.yml"))
+	if rerr != nil || !strings.Contains(string(got), "username: "+icUser) || strings.Contains(string(got), "username: stale") {
+		t.Fatal("jetfire/web does not hold the image login in place of the stale one")
 	}
 	if !exists(vmtool.CredsDir("veritech01", "web")) || !exists(filepath.Join(".machines", "10.0.0.5")) {
 		t.Fatal("create removed creds it does not own")

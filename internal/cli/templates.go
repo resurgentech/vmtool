@@ -233,7 +233,8 @@ func templatesPrepareCmd(e *env) *cobra.Command {
 		Long: `Build the template of <image> in a thin pool of <host> now, so the first create
 into the pool does not pay for it. The image is first put on the host exactly as
 create does (the store's copy, a relay, or an upload from this machine); then
-the host builds the template from its cached copy. A template that already
+the host builds the template from its cached copy. The image's recorded login
+is required; prepare does not ask for another. A template that already
 exists is left as it is. Without --pool the host's default pool is used.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -246,7 +247,7 @@ exists is left as it is. Without --pool the host's default pool is used.`,
 			defer release()
 			errw := cmd.ErrOrStderr()
 			t, err := e.service("").PrepareTemplate(cmd.Context(), m, app.PrepareTemplateInput{
-				Host: host, Image: image, Pool: pool,
+				Host: host, Image: image, Pool: pool, Preface: true,
 				OnProgress: func(ev app.ProgressEvent) {
 					if imageTransferProgress(errw, ev) {
 						return

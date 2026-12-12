@@ -64,6 +64,7 @@ func newCredHarness(t *testing.T, uuid string) *credHarness {
 	t.Setenv("STUB_PB_DIR", abs)
 	h.vms = &sshVMs{createVMs{ip: "10.0.0.5", uuid: uuid}}
 	h.svc = (&Service{}).WithTunnel(appTunnel()).WithStore(h.sess)
+	plantCreateLogin(t, "u.qcow2", "", "")
 	return h
 }
 
@@ -525,8 +526,13 @@ func TestCreateReplaceRemovesStoreRecordAndCache(t *testing.T) {
 	if _, err := h.svc.CreateVM(context.Background(), h.vms, CreateVMInput{Host: "hv1", Name: "web", Image: "u.qcow2", NoWait: true}); err != nil {
 		t.Fatal(err)
 	}
-	if h.stored() != nil || exists(h.dir()) {
-		t.Fatal("create's replace kept the old record or cache")
+	rec := h.stored()
+	if rec == nil || rec["password"] != icPass || !exists(h.dir()) {
+		t.Fatal("create did not replace the old record with the image login")
+	}
+	got := readFolderFile(t, h.dir(), "password.yml")
+	if strings.Contains(got, csOld) || !strings.Contains(got, "username: "+icUser) {
+		t.Fatal("the VM folder does not hold the image login")
 	}
 }
 
@@ -545,7 +551,7 @@ func TestCreateHandsOffAfterPlaybook(t *testing.T) {
 			if (err != nil) != (exit != "0") {
 				t.Fatalf("err %v", err)
 			}
-			if rec := h.stored(); h.f.puts.Load() != 1 || rec["uuid"] != stUUID || rec["password"] != stPass {
+			if rec := h.stored(); h.f.puts.Load() != 2 || rec["uuid"] != stUUID || rec["password"] != stPass {
 				t.Fatalf("puts %d record %v", h.f.puts.Load(), rec)
 			}
 			var all strings.Builder

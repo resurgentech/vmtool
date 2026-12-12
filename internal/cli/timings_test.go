@@ -80,6 +80,7 @@ func runTimedCreate(t *testing.T, ip string, args ...string) (string, error) {
 	testexec.Ansible(t)
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
+	plantImageLogin(t, "u.qcow2")
 	clk := &cliClock{t: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)}
 	old := newResolver
 	t.Cleanup(func() { newResolver = old })

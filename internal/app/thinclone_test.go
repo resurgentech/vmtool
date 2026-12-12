@@ -74,6 +74,7 @@ func createThin(t *testing.T, m Manager, in CreateVMInput) error {
 	}
 	in.Image = "img1"
 	in.NoWait = true
+	plantCreateLogin(t, in.Image, "", "")
 	_, err := (&Service{}).CreateVM(context.Background(), m, in)
 	return err
 }
@@ -201,6 +202,7 @@ func (f *tplVMs) CloneImageFrom(image, base, name, pool string, size uint64) (st
 
 func TestSyncImageTemplateOnly(t *testing.T) {
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "img1", "", "")
 	cache := filepath.Join(t.TempDir(), vmtool.ImageManifestFile)
 	var lines []string
 	svc := &Service{Images: LocalImages{Dir: t.TempDir(), Pools: notFound}, ImageCachePath: cache}
@@ -227,6 +229,7 @@ func TestSyncImageTemplateOnly(t *testing.T) {
 // message is today's, word for word.
 func TestSyncImageNotFoundMessageUnchanged(t *testing.T) {
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "img1", "", "")
 	cache := filepath.Join(t.TempDir(), vmtool.ImageManifestFile)
 	empty := t.TempDir()
 	want := ""

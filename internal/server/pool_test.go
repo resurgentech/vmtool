@@ -26,6 +26,9 @@ func TestCreateVMRemoteHostDefaultPool(t *testing.T) {
 	} {
 		t.Run("pool="+tc.pool, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			if err := vmtool.WriteImageCred("ubuntu.qcow2", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+				t.Fatal(err)
+			}
 			fm := newRTMgr(t)
 			seedCached(t, fm.pool, "ubuntu.qcow2")
 			srv, cas, _ := hypervisor(t, fm, testToken)

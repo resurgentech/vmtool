@@ -10,6 +10,7 @@ func createCache(t *testing.T, in CreateVMInput) (*uefiVMs, error) {
 	t.Chdir(t.TempDir())
 	m := &uefiVMs{}
 	in.Host, in.Name, in.Image = "jetfire", "web", "u.qcow2"
+	plantCreateLogin(t, in.Image, in.SSHUser, in.SSHPass)
 	_, err := (&Service{}).CreateVM(context.Background(), m, in)
 	return m, err
 }

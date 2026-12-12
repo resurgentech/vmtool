@@ -64,6 +64,7 @@ func jsonDir(t *testing.T, extra string) string {
 	testexec.Ansible(t)
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
+	plantImageLogin(t, "u.qcow2")
 	installJSONFake(t)
 	return writeWorkdir(t, "name: jetfire\n"+extra+goodConfig(), "")
 }

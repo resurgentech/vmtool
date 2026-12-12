@@ -479,6 +479,9 @@ func TestRemoteManagerEveryMethod(t *testing.T) {
 // hypervisor's pool. The guest SSH wait runs against the stub ansible.
 func TestCreateVMOverRemote(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred("ubuntu.qcow2", vmtool.ImageCredential{Username: "guest-user", Password: "guest-pass"}); err != nil {
+		t.Fatal(err)
+	}
 	testexec.Ansible(t)
 	fm := newRTMgr(t)
 	seedCached(t, fm.pool, "ubuntu.qcow2")
@@ -566,6 +569,9 @@ func workstation(t *testing.T, hvURL string, pool *x509.CertPool, token string, 
 // the caller's token on every request, workflow (createVM) included.
 func TestWorkstationForwardsBearer(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred("ubuntu.qcow2", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 	const callerToken = "test-caller-token-91b7"
 	fm := newRTMgr(t)
 	seedCached(t, fm.pool, "ubuntu.qcow2")

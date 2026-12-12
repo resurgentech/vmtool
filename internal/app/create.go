@@ -257,6 +257,22 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		}
 	}
 
+	// The disk is resolved as today, without moving bytes. A name that is
+	// neither an image nor a saved template is still today's not-found.
+	// When the source exists, the login is resolved before any fetch,
+	// upload, template build or VM.
+	sha, diskPath, err := s.probeImage(ctx, m, in)
+	if err != nil {
+		return nil, err
+	}
+	cred, err := s.resolveImageLogin(ctx, "create", in.Image, sha)
+	if err != nil {
+		return nil, err
+	}
+	if err := explicitCreateLogin(in, cred); err != nil {
+		return nil, err
+	}
+
 	// A host that caches images (a remote daemon) gets this machine's copy
 	// first; a local libvirt host already has its own pools.
 	imageSHA := ""
@@ -267,9 +283,11 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		imageSHA = hostImageSHA(st, in.Image)
 	}
 
-	diskPath, err := m.ImagePath(in.Image)
-	if err != nil {
-		return nil, wrap("create", err)
+	if diskPath == "" {
+		diskPath, err = m.ImagePath(in.Image)
+		if err != nil {
+			return nil, wrap("create", err)
+		}
 	}
 	cfg := vmtool.DefaultConfig(in.Name, diskPath)
 	if in.VCPUs > 0 {
@@ -328,6 +346,9 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		}
 	}
 
+	// copied is set when this create wrote the VM folder from the image
+	// login. --noclone leaves a folder that is already there alone.
+	copied := false
 	if !in.Noclone {
 		// A fresh clone only has image-default users; drop creds left by a
 		// previous VM of the same name on this host.
@@ -335,6 +356,10 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		if err := s.forgetCreds(ctx, ref, nil); err != nil {
 			return nil, wrap("create", err)
 		}
+		if err := copyImageLoginToVM(ref.Host, ref.Name, cred); err != nil {
+			return nil, wrap("create", err)
+		}
+		copied = true
 		emit(in, "clone", "start", "cloning image", "")
 		var cloned string
 		var err error
@@ -354,6 +379,11 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 			cfg.DiskCache = cloneCacheDefault(pools, cloned)
 		}
 		emit(in, "clone", "done", fmt.Sprintf("cloned → %s", filepath.Base(cloned)), "")
+	} else if !vmtool.HasVMCreds(ref.Host, ref.Name) {
+		if err := copyImageLoginToVM(ref.Host, ref.Name, cred); err != nil {
+			return nil, wrap("create", err)
+		}
+		copied = true
 	}
 
 	if cfg.DiskSizeGB > 0 {
@@ -410,6 +440,9 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 	if info, ierr := m.Info(cfg.Name); ierr == nil && info != nil {
 		cardUUID = info.UUID
 		record(info.UUID)
+		if copied {
+			s.pushCopiedVMLogin(ctx, ref, info.UUID, in.OnProgress)
+		}
 	}
 	for _, r := range in.Networks {
 		emit(in, "network", "start", "attaching a card on network "+r.Network, "")

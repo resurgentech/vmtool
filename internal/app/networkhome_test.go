@@ -51,6 +51,7 @@ func TestCreateVMRefusesNetworkHome(t *testing.T) {
 	}
 
 	// Another host goes on to create (it gets as far as the Manager).
+	plantCreateLogin(t, "u.qcow2", "", "")
 	m = &nwVMs{}
 	_, _ = s.CreateVM(context.Background(), m, CreateVMInput{Host: "hv1", Name: "web", Image: "u.qcow2"})
 	if len(m.calls) == 0 {

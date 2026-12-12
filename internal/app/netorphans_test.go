@@ -250,6 +250,7 @@ func TestCreateWithANetworkRemovesOrphansFirst(t *testing.T) {
 	e := newOrphanEnv(t)
 	ctx := context.Background()
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "u.qcow2", "", "")
 	e.attach(t, "vm1", orphanUUID1)
 	if err := e.cl.MarkNetworkReservationOrphaned(ctx, "net1", orphanMAC1); err != nil {
 		t.Fatal(err)

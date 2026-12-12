@@ -78,6 +78,7 @@ func templatesFixture(t *testing.T) (dir string, calls *[]string) {
 	t.Helper()
 	t.Setenv(config.TokenEnv, gateToken)
 	t.Chdir(t.TempDir())
+	plantImageLogin(t, "img1")
 	dir = writeWorkdir(t, twoHostCfg("  veritech02: { address: v2.labtwo, ssh_user: ubuntu }\n"), "")
 	calls = &[]string{}
 	mu := &sync.Mutex{}

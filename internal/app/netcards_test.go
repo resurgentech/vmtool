@@ -384,6 +384,7 @@ func TestNetworkRequestsParse(t *testing.T) {
 func runCreate(t *testing.T, m *cardMgr, nets ...NetworkRequest) nwRun {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	plantCreateLogin(t, "u.qcow2", "", "")
 	r := nwRun{}
 	in := CreateVMInput{Host: "jetfire", Name: "web", Image: "u.qcow2", NoWait: true, Networks: nets}
 	in.OnProgress = func(ev ProgressEvent) { r.evs = append(r.evs, ev) }

@@ -103,6 +103,7 @@ func notesCLI(t *testing.T, s *cliStore, args ...string) (*notesLog, int, string
 			return notesFake{createFake: createFake{log: &createLog{}}, rec: rec}, func() {}, nil
 		})
 	}
+	plantImageLogin(t, "u.qcow2")
 	var out, errb bytes.Buffer
 	root, e := rootFor(dir, &out, &errb)
 	e.tunnelExe = stubTunnelExe

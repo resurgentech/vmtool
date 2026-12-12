@@ -12,6 +12,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/config"
 	"github.com/resurgentech/vmtool/internal/hosts"
 	"github.com/resurgentech/vmtool/internal/testexec"
+	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
 
 // stubTunnelExe is a tunnel path that is not a test binary; the stub ansible
@@ -32,6 +33,9 @@ func (f noIPMgr) WaitForIP(n string, d time.Duration) (string, error) {
 func createServer(t *testing.T, m app.Manager, svc *app.Service) http.Handler {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred("u.qcow2", vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-4"}); err != nil {
+		t.Fatal(err)
+	}
 	testexec.Ansible(t)
 	res := hosts.NewWith("box", config.RoleWorkstation, nil, func() (app.Manager, func(), error) { return m, func() {}, nil })
 	return handlerFor(&handlers{hosts: res, role: config.RoleWorkstation, svc: svc, tunnelExe: stubTunnelExe})

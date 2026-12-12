@@ -34,6 +34,7 @@ func createLogical(t *testing.T, m *uefiVMs, in CreateVMInput) (*uefiVMs, error)
 	t.Helper()
 	t.Chdir(t.TempDir())
 	in.Host, in.Name, in.Image = "jetfire", "vm1", "u.qcow2"
+	plantCreateLogin(t, in.Image, "", "")
 	_, err := (&Service{}).CreateVM(context.Background(), m, in)
 	return m, err
 }
@@ -105,6 +106,7 @@ func TestCreateCloneEmitNamesRealVolume(t *testing.T) {
 		m := &uefiVMs{createVMs: createVMs{pools: testPools, clonePath: tc.clone}}
 		var got []string
 		t.Chdir(t.TempDir())
+		plantCreateLogin(t, "u.qcow2", "", "")
 		_, _ = (&Service{}).CreateVM(context.Background(), m, CreateVMInput{
 			Host: "jetfire", Name: "vm1", Image: "u.qcow2",
 			OnProgress: func(ev ProgressEvent) {

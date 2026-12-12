@@ -233,6 +233,17 @@ func imageMeta(name string, b []byte) map[string]any {
 
 func (f *fakeStoreServer) serveImageCred(r *http.Request, out func(int, any)) {
 	name := strings.TrimSuffix(imageRouteName("/v1/credentials/images/", r.URL.Path), ".qcow2")
+	if r.Method == http.MethodGet {
+		f.mu.Lock()
+		rec, ok := f.imageCreds[name]
+		f.mu.Unlock()
+		if !ok {
+			out(404, map[string]string{"error": "not found"})
+			return
+		}
+		out(200, rec)
+		return
+	}
 	if r.Method != http.MethodPut {
 		out(404, map[string]string{"error": "not found"})
 		return

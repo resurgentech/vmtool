@@ -74,6 +74,7 @@ func TestCreateVMInventoryUsesTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join("ansible", "inventory.yml")
+	plantCreateLogin(t, "u.qcow2", "", "")
 	sshStub(t)
 	s := (&Service{InventoryPath: p}).WithTunnel(appTunnel())
 	m := &createVMs{ip: "10.0.0.5"}

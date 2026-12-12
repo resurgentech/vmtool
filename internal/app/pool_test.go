@@ -37,6 +37,7 @@ func TestCreateVMPassesEmptyPool(t *testing.T) {
 		{"", "fast", "clone ,volume fast"},
 	} {
 		t.Chdir(t.TempDir())
+		plantCreateLogin(t, "u.qcow2", "", "")
 		m := &poolVMs{createVMs: createVMs{ip: "10.0.0.5"}}
 		if _, err := stubSvc(t, &Service{}).CreateVM(context.Background(), m, CreateVMInput{
 			Host: "jetfire", Name: "web", Image: "u.qcow2",

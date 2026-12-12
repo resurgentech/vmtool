@@ -704,6 +704,12 @@ whatever its disk holds, so its author must have made it fit to clone: see the
 README, "What a template must be"; vmtool does not check it, and a clone that
 fails to come up shows it at the wait for an address or SSH.
 
+The image must already have a recorded login, in .images/<name>/ or, in store
+mode, on the store. Create copies that login into the new VM's .machines
+folder. It does not prompt and it does not read VMTOOL_SSH_USER,
+VMTOOL_SSH_PASSWORD or VMTOOL_SSH_KEYDIR. An explicit --ssh-user or --ssh-pass
+that differs from the recorded login is refused before a clone.
+
 A clone gets disk cache mode 'unsafe' (in a logical or thin pool: 'none') unless
 --disk-cache names another (none, writeback, writethrough, unsafe). unsafe
 keeps guest writes that the guest believes are flushed in host memory; a
