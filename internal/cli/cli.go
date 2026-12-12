@@ -1477,7 +1477,7 @@ func imagesCmd(e *env) *cobra.Command {
 		Use:   "images",
 		Short: "Manage disk images",
 	}
-	cmd.AddCommand(imagesListCmd(e), imagesDeleteCmd(e), imagesPushCmd(e), imagesPullCmd(e))
+	cmd.AddCommand(imagesListCmd(e), imagesDeleteCmd(e), imagesPushCmd(e), imagesPullCmd(e), imagesCredsCmd(e))
 	return cmd
 }
 

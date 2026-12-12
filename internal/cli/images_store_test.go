@@ -12,6 +12,9 @@ import (
 	"github.com/resurgentech/vmtool/internal/config"
 )
 
+// imageLogin is the explicit login a push test supplies. It is not a default.
+var imageLogin = []string{"--ssh-user", "bot", "--ssh-pass", "PLACEHOLDER-not-a-secret-4"}
+
 var (
 	pushKeep = map[string]bool{"vmtool images push": true}
 	pullKeep = map[string]bool{"vmtool images pull": true}
@@ -33,7 +36,7 @@ func TestImagesPushToStore(t *testing.T) {
 	if err := os.WriteFile(file, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := runGate(t, dir, pushKeep, "images", "push", file)
+	r := runGate(t, dir, pushKeep, append([]string{"images", "push", file}, imageLogin...)...)
 	if r.err != nil {
 		t.Fatalf("%v\n%s", r.err, r.errOut)
 	}
@@ -43,15 +46,15 @@ func TestImagesPushToStore(t *testing.T) {
 	if !strings.Contains(r.out, sumHex(data)) {
 		t.Errorf("output %q lacks the digest", r.out)
 	}
-	r = runGate(t, dir, pushKeep, "images", "push", file, "--name", "other.qcow2")
+	r = runGate(t, dir, pushKeep, append([]string{"images", "push", file, "--name", "other.qcow2"}, imageLogin...)...)
 	if r.err != nil || string(s.images["other.qcow2"]) != string(data) {
 		t.Fatalf("--name: %v", r.err)
 	}
-	r = runGate(t, dir, pushKeep, "images", "push", file, "--name", "../evil")
+	r = runGate(t, dir, pushKeep, append([]string{"images", "push", file, "--name", "../evil"}, imageLogin...)...)
 	if r.err == nil || !strings.Contains(r.err.Error(), "invalid image name") {
 		t.Fatalf("bad name accepted: %v", r.err)
 	}
-	r = runGate(t, dir, pushKeep, "images", "push", filepath.Join(t.TempDir(), "missing.qcow2"))
+	r = runGate(t, dir, pushKeep, append([]string{"images", "push", filepath.Join(t.TempDir(), "missing.qcow2")}, imageLogin...)...)
 	if r.err == nil || s.pushes.Load() != 2 {
 		t.Fatalf("missing file: %v", r.err)
 	}
@@ -175,7 +178,7 @@ func TestImagesStoreCommandsNeedAStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"images", "push", file},
+		append([]string{"images", "push", file}, imageLogin...),
 		{"images", "pull", "base.qcow2", "--to", filepath.Join(t.TempDir(), "o")},
 		{"images", "list", "--store"},
 	} {
@@ -188,7 +191,7 @@ func TestImagesStoreCommandsNeedAStore(t *testing.T) {
 	s := newCLIStore(t)
 	s.down.Store(true)
 	dir = storeWorkdir(t, s, storeTok)
-	r := runGate(t, dir, pushKeep, "images", "push", file)
+	r := runGate(t, dir, pushKeep, append([]string{"images", "push", file}, imageLogin...)...)
 	if r.err == nil || !strings.Contains(r.err.Error(), "no store in use") || !strings.Contains(r.errOut, "unreachable") {
 		t.Errorf("store down: err %v stderr %q", r.err, r.errOut)
 	}

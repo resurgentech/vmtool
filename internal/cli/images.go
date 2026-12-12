@@ -20,7 +20,7 @@ import (
 // decides it only with --store (it lists a host's pools otherwise).
 // `templates prepare` syncs the image to the host as create does; the other
 // template commands never use the store.
-var storeImagePaths = map[string]bool{"images push": true, "images pull": true, "templates prepare": true}
+var storeImagePaths = map[string]bool{"images push": true, "images pull": true, "images creds": true, "templates prepare": true}
 
 // transferProgress renders a push or pull on w as one updating line.
 func transferProgress(w io.Writer, verb string) func(done, total int64) {
@@ -37,17 +37,24 @@ func transferProgress(w io.Writer, verb string) func(done, total int64) {
 
 func imagesPushCmd(e *env) *cobra.Command {
 	var name string
+	var creds imageCredFlags
 	cmd := &cobra.Command{
 		Use:   "push <file>",
 		Short: "Upload a base image file to the store",
 		Long: "Upload a base image file to the store, where every hypervisor can fetch it.\n" +
 			"The file is hashed first (the store takes the digest before the bytes; a file hashed before\n" +
 			"is not hashed again) and streamed once; the store indexes it only when digest and size match.\n" +
+			"A login is required: --creds, or --ssh-user and --ssh-pass, or VMTOOL_SSH_USER and\n" +
+			"VMTOOL_SSH_PASSWORD. It is written to .images/<name>/ and, with the bytes, to the store.\n" +
 			"Needs a store (server: in config.yml and VMTOOL_SERVER_TOKEN).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			in, err := creds.resolve(cmd)
+			if err != nil {
+				return err
+			}
 			errw := cmd.ErrOrStderr()
-			img, err := e.service("").PushImage(cmd.Context(), args[0], name,
+			img, err := e.service("").PushSuppliedImage(cmd.Context(), args[0], name, in,
 				func() { fmt.Fprintf(errw, "hashing %s...\n", args[0]) },
 				transferProgress(errw, "pushing"))
 			if err != nil {
@@ -60,13 +67,55 @@ func imagesPushCmd(e *env) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Example = `  vmtool images push ubuntu-24.04.qcow2
-  vmtool images push --json ubuntu-24.04.qcow2 --name base.qcow2
+	cmd.Example = `  vmtool images push ubuntu2404.qcow2 --creds .images/ubuntu2404
+  vmtool images push --json ubuntu2404.qcow2 --name base.qcow2 --ssh-user USER --ssh-pass PASS
 
   Tip: push blocks until the file is hashed and uploaded. With --json stdout
   is {"name", "size", "sha256"} of the store's image; the hashing and upload
-  progress go to stderr.`
+  progress go to stderr. --creds cannot be combined with --ssh-user, --ssh-pass, or --ssh-keydir.`
 	cmd.Flags().StringVar(&name, "name", "", "image name in the store (default: the file's base name)")
+	creds.add(cmd)
+	return cmd
+}
+
+func imagesCredsCmd(e *env) *cobra.Command {
+	var creds imageCredFlags
+	cmd := &cobra.Command{
+		Use:   "creds <name>",
+		Short: "Record the login for an image",
+		Long: "Record the login for an image under .images/<name>/ (one trailing .qcow2 is the same name).\n" +
+			"Give --creds, or --ssh-user and --ssh-pass (optional --ssh-keydir), or VMTOOL_SSH_USER and\n" +
+			"VMTOOL_SSH_PASSWORD (optional VMTOOL_SSH_KEYDIR). On a terminal, with none of those, the user\n" +
+			"and the password are each typed twice and the password is masked. --creds cannot be combined\n" +
+			"with --ssh-user, --ssh-pass, or --ssh-keydir.\n" +
+			"When the store holds the image under either spelling, the same login is stored with it. The qcow is not sent.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			in, err := creds.resolve(cmd)
+			if err != nil {
+				return err
+			}
+			if err := e.service("").ImagesCreds(cmd.Context(), args[0], in); err != nil {
+				return printAppErrFor(cmd, err)
+			}
+			dir, err := vmtool.ImageCredDir(args[0])
+			if err != nil {
+				return err
+			}
+			name := strings.TrimSuffix(args[0], ".qcow2")
+			fmt.Fprintf(humanOut(cmd), "Image %q credential recorded in %s\n", name, dir)
+			if jsonMode(cmd) {
+				return emit(cmd, map[string]string{"name": name, "path": dir})
+			}
+			return nil
+		},
+	}
+	cmd.Example = `  vmtool images creds ubuntu2404 --ssh-user USER --ssh-pass PASS
+  vmtool images creds ubuntu2404.qcow2 --creds .machines/build1.hv1.vmtool
+  vmtool images creds --json ubuntu2404 --creds .images/ubuntu2404
+
+  Tip: with --json stdout is {"name", "path"}. The login is not printed.`
+	creds.add(cmd)
 	return cmd
 }
 

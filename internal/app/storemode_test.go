@@ -2,11 +2,15 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -43,11 +47,26 @@ type fakeStoreServer struct {
 	// onGet, if set, runs after each VM credential GET with the 1-based count
 	// (tests change the record between two fetches here).
 	onGet func(n int32)
+	// images are base-image blobs by the name the push used. imageCreds are
+	// the sealed logins by the stripped name. failImageCred makes credential
+	// routes answer 503 while image GETs and PUTs still answer.
+	images        map[string][]byte
+	imageCreds    map[string]map[string]any
+	blobWrites    atomic.Int32
+	imageGets     atomic.Int32
+	imageCredPuts atomic.Int32
+	failImageCred atomic.Bool
 }
 
 func newFakeStoreServer(t *testing.T) *fakeStoreServer {
 	t.Helper()
-	f := &fakeStoreServer{slow: make(chan struct{}), creds: map[string]map[string]any{}, machines: map[string]map[string]any{}}
+	f := &fakeStoreServer{
+		slow:       make(chan struct{}),
+		creds:      map[string]map[string]any{},
+		machines:   map[string]map[string]any{},
+		images:     map[string][]byte{},
+		imageCreds: map[string]map[string]any{},
+	}
 	f.ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if f.down.Load() {
 			http.Error(w, `{"error":"down"}`, 503)
@@ -133,6 +152,14 @@ func newFakeStoreServer(t *testing.T) *fakeStoreServer {
 				delete(f.creds, key)
 				w.WriteHeader(204)
 			}
+		case strings.HasPrefix(r.URL.Path, "/v1/credentials/images/"):
+			if f.failImageCred.Load() {
+				out(503, map[string]string{"error": "down"})
+				return
+			}
+			f.serveImageCred(r, out)
+		case strings.HasPrefix(r.URL.Path, "/v1/images/"):
+			f.serveImageBlob(r, out)
 		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/v1/inventory/") && strings.HasSuffix(r.URL.Path, "/notes"):
 			// create's origin write (N12): taken, so credential tests see
 			// only their own lines.
@@ -144,6 +171,101 @@ func newFakeStoreServer(t *testing.T) *fakeStoreServer {
 	close(f.slow) // answer at once unless a test replaces the channel
 	t.Cleanup(f.ts.Close)
 	return f
+}
+
+func imageRouteName(prefix, path string) string {
+	name := strings.TrimPrefix(path, prefix)
+	if i := strings.IndexByte(name, '/'); i >= 0 {
+		name = name[:i]
+	}
+	if dec, err := url.PathUnescape(name); err == nil {
+		name = dec
+	}
+	return name
+}
+
+func (f *fakeStoreServer) serveImageBlob(r *http.Request, out func(int, any)) {
+	name := imageRouteName("/v1/images/", r.URL.Path)
+	switch r.Method {
+	case http.MethodGet:
+		f.imageGets.Add(1)
+		f.mu.Lock()
+		b, ok := f.images[name]
+		f.mu.Unlock()
+		if !ok {
+			out(404, map[string]string{"error": "not found"})
+			return
+		}
+		out(200, imageMeta(name, b))
+	case http.MethodPut:
+		body, _ := io.ReadAll(r.Body)
+		sum := sha256.Sum256(body)
+		got := hex.EncodeToString(sum[:])
+		if r.Header.Get("X-Image-SHA256") != got || (r.ContentLength >= 0 && r.ContentLength != int64(len(body))) {
+			out(400, map[string]string{"error": "digest or size mismatch"})
+			return
+		}
+		f.mu.Lock()
+		prev, have := f.images[name]
+		if have && len(prev) == len(body) {
+			prevSum := sha256.Sum256(prev)
+			if hex.EncodeToString(prevSum[:]) == got {
+				f.mu.Unlock()
+				out(200, imageMeta(name, prev))
+				return
+			}
+		}
+		f.images[name] = append([]byte(nil), body...)
+		f.blobWrites.Add(1)
+		f.mu.Unlock()
+		out(201, imageMeta(name, body))
+	default:
+		out(404, map[string]string{"error": "not found"})
+	}
+}
+
+func imageMeta(name string, b []byte) map[string]any {
+	sum := sha256.Sum256(b)
+	return map[string]any{
+		"name": name, "sha256": hex.EncodeToString(sum[:]), "size": len(b), "updated": time.Now().UTC(),
+	}
+}
+
+func (f *fakeStoreServer) serveImageCred(r *http.Request, out func(int, any)) {
+	name := strings.TrimSuffix(imageRouteName("/v1/credentials/images/", r.URL.Path), ".qcow2")
+	if r.Method != http.MethodPut {
+		out(404, map[string]string{"error": "not found"})
+		return
+	}
+	f.imageCredPuts.Add(1)
+	var in struct {
+		Username   string  `json:"username"`
+		Password   string  `json:"password"`
+		PrivateKey *string `json:"private_key"`
+		PublicKey  *string `json:"public_key"`
+	}
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		out(400, map[string]string{"error": "bad request"})
+		return
+	}
+	f.mu.Lock()
+	_, bare := f.images[name]
+	_, spelled := f.images[name+".qcow2"]
+	if !bare && !spelled {
+		f.mu.Unlock()
+		out(404, map[string]string{"error": "not found"})
+		return
+	}
+	rec := map[string]any{"username": in.Username, "password": in.Password}
+	if in.PrivateKey != nil {
+		rec["private_key"] = *in.PrivateKey
+	}
+	if in.PublicKey != nil {
+		rec["public_key"] = *in.PublicKey
+	}
+	f.imageCreds[name] = rec
+	f.mu.Unlock()
+	out(200, map[string]any{"name": name, "updated": time.Now().UTC()})
 }
 
 func (f *fakeStoreServer) pool() *x509.CertPool {

@@ -49,7 +49,12 @@ func init() {
 	jsonCases["vmtool images push"] = jsonCase{setup: func(t *testing.T) (string, []string) {
 		s := newCLIStore(t)
 		dir := storeWorkdir(t, s, storeTok)
-		return dir, []string{"images", "push", placeholderImageFile(t)}
+		return dir, append([]string{"images", "push", placeholderImageFile(t)}, imageLogin...)
+	}}
+	jsonCases["vmtool images creds"] = jsonCase{setup: func(t *testing.T) (string, []string) {
+		s := newCLIStore(t)
+		dir := storeWorkdir(t, s, storeTok)
+		return dir, append([]string{"images", "creds", "ubuntu2404"}, imageLogin...)
 	}}
 	jsonCases["vmtool images pull"] = jsonCase{setup: func(t *testing.T) (string, []string) {
 		s := newCLIStore(t)
@@ -350,7 +355,7 @@ func TestJSONImagesPushPull(t *testing.T) {
 	dir := storeWorkdir(t, s, storeTok)
 	file := placeholderImageFile(t)
 	sum := sumHex([]byte("PLACEHOLDER image bytes"))
-	r, o := runJSON(t, dir, "vmtool images push", "images", "push", file)
+	r, o := runJSON(t, dir, "vmtool images push", append([]string{"images", "push", file}, imageLogin...)...)
 	if r.code != 0 || o["name"] != "base.qcow2" || o["sha256"] != sum || o["size"] != float64(23) {
 		t.Fatalf("push: exit %d %v\n%s", r.code, o, r.errOut)
 	}

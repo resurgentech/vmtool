@@ -3213,3 +3213,14 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 
 - An image login lives at `.images/<name>/` under the process working directory, after one trailing `.qcow2` is stripped. `password.yml` holds the username and password; `id_ed25519` and `id_ed25519.pub` are both present or both absent. The directory is `0700`, the files `0600`. `.vmtool-source` is `store <sha256>` or `pending <sha256>` (64 lowercase hex). No marker is a local record. A libvirt UUID is not accepted. `.gitignore` lists `.images/`. `image_dir` is not used. `credcache.go` was not changed; the image marker uses the existing `store` and `pending` words.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I1 and I2 commit ref
+
+- The two entries above landed together.
+- Commits: 2db13a61239424cee28d77ca84824cb782329174
+
+## 2026-12-11 — I3 Supply a record; `images creds` and `images push`
+
+- `images push` and `images creds` take one login: `--creds DIR`, or `--ssh-user` with `--ssh-pass` and an optional `--ssh-keydir`, or `VMTOOL_SSH_USER` with `VMTOOL_SSH_PASSWORD` and an optional `VMTOOL_SSH_KEYDIR`. `--creds` with any `--ssh-*` flag is a usage error, exit 2, before a directory is opened. On a terminal, with nothing supplied, the user and the password are each typed twice and the password is masked. A mismatch refuses once. The prompt does not ask for a key.
+- Both commands write `.images/<name>/` after one trailing `.qcow2` is stripped. `images creds` does not upload the qcow. When the store holds the image under either spelling, it also stores the sealed credential. A credential the store cannot be reached for is marked `pending <sha256>` and the command succeeds with one notice that names the host and the directory. A push that is not in store mode still returns `no store in use` and leaves the local record. A same digest is still not a second copy; the credential is replaced.
+- Commits: the commit that adds this entry.
