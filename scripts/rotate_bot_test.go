@@ -292,3 +292,60 @@ func TestRotateBotChecksVMPasswordLoginBeforeRemovingPacker(t *testing.T) {
 		t.Errorf("the VM password-login check (task %d) must come before Remove packer user (task %d)", check, removePacker)
 	}
 }
+
+// vmtool runs Ansible with no ssh connection reuse (ansibleEnv sets
+// ANSIBLE_SSH_ARGS), so every task opens a new connection and reads the key
+// file again. The tasks after the staging files are deleted must therefore
+// log in with the live key.
+func TestRotateBotUsesTheLiveKeyOnceTheStagingFilesAreGone(t *testing.T) {
+	tasks := rotateBotTasks(t)
+	reset, liveKey, removed := -1, -1, -1
+	for _, task := range tasks {
+		if task.body["meta"] == "reset_connection" {
+			reset = task.index
+		}
+		if cp, ok := task.body["copy"].(map[string]any); ok && cp["dest"] == "{{ machines_dir }}/id_ed25519" {
+			liveKey = task.index
+		}
+		if f, ok := task.body["file"].(map[string]any); ok && f["state"] == "absent" && reset >= 0 {
+			for _, it := range anyList(task.body["loop"]) {
+				if s, _ := it.(string); strings.HasSuffix(s, "/id_ed25519.rotate") {
+					removed = task.index
+				}
+			}
+		}
+	}
+	if reset < 0 || liveKey < 0 || removed < 0 {
+		t.Fatalf("reset_connection %d, live key copy %d, staging removal after the reset %d: all three are needed", reset, liveKey, removed)
+	}
+	key, at := "", -1
+	for _, task := range tasks[:removed] {
+		sf, ok := task.body["set_fact"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if k, ok := sf["ansible_ssh_private_key_file"].(string); ok {
+			key, at = k, task.index
+		}
+	}
+	if key != "{{ machines_dir }}/id_ed25519" {
+		t.Errorf("when the staging files are deleted (task %d) the play's key is %q; it must be the live {{ machines_dir }}/id_ed25519", removed, key)
+	}
+	if at < liveKey {
+		t.Errorf("the switch to the live key (task %d) must follow the live key copy (task %d)", at, liveKey)
+	}
+	var guestTaskAfter bool
+	for _, task := range tasks[removed+1:] {
+		if task.body["delegate_to"] != "localhost" && task.body["meta"] == nil && task.body["set_fact"] == nil && task.body["debug"] == nil {
+			guestTaskAfter = true
+		}
+	}
+	if !guestTaskAfter {
+		t.Error("no task reaches the guest after the staging files are deleted; this test no longer checks anything")
+	}
+}
+
+func anyList(v any) []any {
+	l, _ := v.([]any)
+	return l
+}

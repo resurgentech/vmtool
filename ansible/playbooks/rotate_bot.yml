@@ -9,7 +9,8 @@
 # key still works. Ansible logs in with the .rotate private key, and the
 # .rotate file is copied onto id_ed25519 only after the new key has logged in.
 # Then password.yml is rewritten, the old key is removed from
-# authorized_keys, and the .rotate files are deleted.
+# authorized_keys, and the .rotate files are deleted. The tasks after that
+# log in with id_ed25519.
 #
 # Copies packer's groups and sudoers, writes the new password and ed25519
 # keypair on the control host to vmtool_machines_dir (vmtool always sets
@@ -224,6 +225,14 @@
         remote_src: true
       delegate_to: localhost
       become: false
+
+    # vmtool runs Ansible with no ssh connection reuse, so every task opens
+    # a new connection and reads the key file again. The staging file is
+    # deleted below: from here on the play logs in with the live key, which
+    # is now the same key.
+    - name: Use the live key for the remaining tasks
+      set_fact:
+        ansible_ssh_private_key_file: "{{ machines_dir }}/id_ed25519"
 
     - name: Write username/password pair
       copy:
