@@ -2,12 +2,28 @@ package cli
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
+
+const savePass = "PLACEHOLDER-not-a-secret-7"
+
+// plantVMLogin writes a password-only VM credential in the working directory.
+func plantVMLogin(t *testing.T, host, vm string) {
+	t.Helper()
+	dir := vmtool.CredsDir(host, vm)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "password.yml"), []byte("username: bot\npassword: "+savePass+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // The fake thin host's save and VM state (tplHost is in templates_test.go).
 // shut off unless the VM is named running-vm.
@@ -38,6 +54,8 @@ const requirementsLine = `Before cloning, check the template requirements: READM
 
 func TestTemplatesSave(t *testing.T) {
 	dir, calls := templatesFixture(t)
+	plantVMLogin(t, "veritech01", "vm1")
+	plantVMLogin(t, "veritech01", "extras")
 	keep := map[string]bool{"vmtool templates save": true}
 	r := runGate(t, dir, keep, "templates", "save", "veritech01/vm1", "proj2")
 	if r.err != nil {
@@ -108,4 +126,40 @@ func TestTemplatesSaveRefusals(t *testing.T) {
 		t.Error("unknown host accepted")
 	}
 	_ = errors.New
+}
+
+func TestTemplatesSaveLogin(t *testing.T) {
+	t.Setenv("VMTOOL_SSH_USER", "")
+	t.Setenv("VMTOOL_SSH_PASSWORD", "")
+	t.Setenv("VMTOOL_SSH_KEYDIR", "")
+	dir, calls := templatesFixture(t)
+	keep := map[string]bool{"vmtool templates save": true}
+
+	r := runGate(t, dir, keep, "templates", "save", "veritech01/vm1", "proj2", "--creds", t.TempDir(), "--ssh-user", "bot")
+	if exitOf(r.err) != 2 || r.err.Error() != "templates save: --creds cannot be combined with --ssh-user, --ssh-pass, or --ssh-keydir" {
+		t.Fatalf("usage: exit %d err %v", exitOf(r.err), r.err)
+	}
+	if strings.Contains(strings.Join(*calls, "|"), "save ") {
+		t.Errorf("usage asked the host to save: %q", *calls)
+	}
+	if _, err := os.Lstat(vmtool.ImagesDir); !os.IsNotExist(err) {
+		t.Errorf(".images exists after a usage error: %v", err)
+	}
+
+	*calls = nil
+	r = runGate(t, dir, keep, "templates", "save", "veritech01/vm1", "proj2")
+	if exitOf(r.err) == 2 || r.err == nil || !strings.Contains(r.err.Error(), "no image credential supplied") {
+		t.Fatalf("missing: exit %d err %v", exitOf(r.err), r.err)
+	}
+	if strings.Contains(strings.Join(*calls, "|"), "save ") {
+		t.Errorf("missing login asked the host to save: %q", *calls)
+	}
+}
+
+func exitOf(err error) int {
+	var ce *cliError
+	if errors.As(err, &ce) {
+		return ce.exit
+	}
+	return 0
 }

@@ -36,6 +36,7 @@ func init() {
 	}}
 	jsonCases["vmtool templates save"] = jsonCase{setup: func(t *testing.T) (string, []string) {
 		dir, _ := templatesFixture(t)
+		plantVMLogin(t, "veritech01", "vm1")
 		return dir, []string{"templates", "save", "veritech01/vm1", "proj2"}
 	}}
 	jsonCases["vmtool templates export"] = jsonCase{setup: func(t *testing.T) (string, []string) {
@@ -213,6 +214,7 @@ func TestJSONTemplateCommandsShapes(t *testing.T) {
 		t.Errorf("delete: human text on stdout: %s", r.out)
 	}
 
+	plantVMLogin(t, "veritech01", "extras")
 	r, o = runJSON(t, dir, "vmtool templates save", "templates", "save", "veritech01/extras", "proj2")
 	if r.code != 0 || o["name"] != "proj2" || o["origin"] != "saved" || o["lv"] != "vmtpl-000000000009" {
 		t.Errorf("save: exit %d %v", r.code, o)

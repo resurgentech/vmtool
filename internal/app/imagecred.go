@@ -370,6 +370,36 @@ func (s *Service) putImageCredential(ctx context.Context, name string, c vmtool.
 	return err
 }
 
+// recordSavedLogin copies the VM's .machines folder to .images/<name>/, or
+// resolves in when that folder is absent. It does not call the store and it
+// does not create a template volume. A refusal writes nothing.
+func recordSavedLogin(host, vm, name string, in ImageCredInput) error {
+	const op = "templates save"
+	creds := in.CredsSet || in.CredsDir != ""
+	flags := in.UserSet || in.PassSet || in.KeySet
+	if creds && flags {
+		return &ImageCredUsageError{Op: op}
+	}
+	dir := vmtool.CredsDir(host, vm)
+	st, err := os.Lstat(dir)
+	switch {
+	case err == nil && st.IsDir():
+		if creds || flags {
+			return invalid(op, fmt.Errorf("%s is the login; do not also pass --creds or --ssh-*", dir))
+		}
+		c, rerr := readSupplyDir(dir)
+		if rerr != nil {
+			return invalid(op, rerr)
+		}
+		return writeLocalImageCred(op, name, c)
+	case err == nil || os.IsNotExist(err):
+	default:
+		return wrap(op, errors.New("cannot read VM credential"))
+	}
+	_, err = SupplyImageCred(op, name, in)
+	return err
+}
+
 func (s *Service) imageCredLostLine(name string) string {
 	stripped := strings.TrimSuffix(name, ".qcow2")
 	return fmt.Sprintf("%s: the store could not be reached; credentials for image %s are only on this machine (%s/)",

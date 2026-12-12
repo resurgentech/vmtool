@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -104,4 +107,80 @@ func TestSaveTemplateValidatesAndNeedsThinPools(t *testing.T) {
 	if !AsError(err, &ae) || ae.Kind != KindInvalid {
 		t.Errorf("no thin pools: %v", err)
 	}
+}
+
+func TestSaveTemplateRecordsOneLogin(t *testing.T) {
+	t.Setenv("VMTOOL_SSH_USER", "")
+	t.Setenv("VMTOOL_SSH_PASSWORD", "")
+	t.Setenv("VMTOOL_SSH_KEYDIR", "")
+	const pass = "PLACEHOLDER-not-a-secret-7"
+	svc := tplSvc(t, false)
+	m := &saveHost{state: vmtool.StateShutoff, saved: SavedTemplate{
+		TemplateInfo: TemplateInfo{Template: vmtool.Template{Name: "proj"}}}}
+	in := SaveTemplateInput{Host: "hv1", VM: "vm1", Name: "proj", Preface: true}
+
+	_, err := svc.SaveTemplate(context.Background(), m, in)
+	if err == nil || !strings.Contains(err.Error(), "no image credential supplied") || hostSaved(m) {
+		t.Fatalf("missing: %v calls %q", err, m.calls)
+	}
+	if _, statErr := os.Lstat(vmtool.ImagesDir); !os.IsNotExist(statErr) {
+		t.Fatalf(".images exists after a refusal: %v", statErr)
+	}
+
+	m.calls = nil
+	in.Cred = ImageCredInput{CredsDir: filepath.Join(t.TempDir(), "nope"), CredsSet: true, UserSet: true}
+	_, err = svc.SaveTemplate(context.Background(), m, in)
+	var usage *ImageCredUsageError
+	if !errors.As(err, &usage) || usage.Op != "templates save" || hostSaved(m) {
+		t.Fatalf("usage: %v", err)
+	}
+
+	m.calls = nil
+	vmDir := vmtool.CredsDir("hv1", "vm1")
+	if err := os.MkdirAll(vmDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "username: bot\npassword: " + pass + "\n"
+	if err := os.WriteFile(filepath.Join(vmDir, "password.yml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, "id_ed25519"), []byte("priv"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, "id_ed25519.pub"), []byte("pub"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, vmtool.SourceMarkerFile), []byte("store "+strings.Repeat("ab", 32)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in.Cred = ImageCredInput{User: "bot", UserSet: true, Pass: pass, PassSet: true}
+	_, err = svc.SaveTemplate(context.Background(), m, in)
+	if err == nil || !strings.Contains(err.Error(), vmDir+" is the login") || hostSaved(m) {
+		t.Fatalf("two sources: %v calls %q", err, m.calls)
+	}
+	if _, statErr := os.Lstat(filepath.Join(vmtool.ImagesDir, "proj")); !os.IsNotExist(statErr) {
+		t.Fatalf("two sources wrote .images: %v", statErr)
+	}
+
+	m.calls = nil
+	in.Cred = ImageCredInput{}
+	if _, err := svc.SaveTemplate(context.Background(), m, in); err != nil || !hostSaved(m) {
+		t.Fatalf("copy: %v calls %q", err, m.calls)
+	}
+	got, err := vmtool.ReadImageCred("proj")
+	if err != nil || got.Username != "bot" || got.Password != pass || got.PrivateKey != "priv" || got.PublicKey != "pub" {
+		t.Fatalf("record: %+v %v", got, err)
+	}
+	if _, statErr := os.Lstat(filepath.Join(vmtool.ImagesDir, "proj", vmtool.SourceMarkerFile)); !os.IsNotExist(statErr) {
+		t.Fatalf("marker copied: %v", statErr)
+	}
+}
+
+func hostSaved(m *saveHost) bool {
+	for _, c := range m.calls {
+		if strings.HasPrefix(c, "SaveTemplate") {
+			return true
+		}
+	}
+	return false
 }

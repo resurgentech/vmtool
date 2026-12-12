@@ -64,6 +64,13 @@ type SaveTemplateInput struct {
 	VM      string
 	Name    string
 	Replace bool
+	// Preface records the image login before the host is asked for the
+	// volume. The CLI and a workstation server set it. The daemon's disk
+	// save leaves it false: that process does not read .images. It is not
+	// a JSON field and it is not forwarded.
+	Preface bool
+	// Cred is the supply used when the VM's .machines folder is absent.
+	Cred ImageCredInput
 }
 
 // ErrNoThinPools is what a Manager (or a wrapper over one) without thin
@@ -294,6 +301,11 @@ func (s *Service) SaveTemplate(_ context.Context, m Manager, in SaveTemplateInpu
 	}
 	if info.State != vmtool.StateShutoff {
 		return SavedTemplate{}, conflict(op, fmt.Errorf("%s/%s is %s: shut it down first: `vmtool stop %s/%s`", in.Host, in.VM, info.State, in.Host, in.VM))
+	}
+	if in.Preface {
+		if err := recordSavedLogin(in.Host, in.VM, in.Name, in.Cred); err != nil {
+			return SavedTemplate{}, err
+		}
 	}
 	t, err := ts.SaveTemplate(in.VM, in.Name, in.Replace)
 	if errors.Is(err, ErrNoThinPools) {

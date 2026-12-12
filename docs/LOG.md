@@ -3224,3 +3224,14 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `images push` and `images creds` take one login: `--creds DIR`, or `--ssh-user` with `--ssh-pass` and an optional `--ssh-keydir`, or `VMTOOL_SSH_USER` with `VMTOOL_SSH_PASSWORD` and an optional `VMTOOL_SSH_KEYDIR`. `--creds` with any `--ssh-*` flag is a usage error, exit 2, before a directory is opened. On a terminal, with nothing supplied, the user and the password are each typed twice and the password is masked. A mismatch refuses once. The prompt does not ask for a key.
 - Both commands write `.images/<name>/` after one trailing `.qcow2` is stripped. `images creds` does not upload the qcow. When the store holds the image under either spelling, it also stores the sealed credential. A credential the store cannot be reached for is marked `pending <sha256>` and the command succeeds with one notice that names the host and the directory. A push that is not in store mode still returns `no store in use` and leaves the local record. A same digest is still not a second copy; the credential is replaced.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I3 commit ref
+
+- The entry above landed as its own commit.
+- Commits: 61555b3a7c6c5251102f3457b8c9f9ee0227e79d
+
+## 2026-12-11 — I4 `templates save` records one login
+
+- Saving a template copies `.machines/<vm>.<host>.vmtool/` into `.images/<name>/` (the password and the key files, not the VM's marker) before the host is asked for the snapshot. `--creds` or any `--ssh-*` flag as well as that folder is refused, and no volume is made. `--creds` combined with an `--ssh-*` flag is a usage error, exit 2, before a directory is read.
+- When the VM folder is absent, the same supply as `images creds` is required. Nothing supplied and no terminal refuses before the snapshot. The new `.images/<name>/` has no marker. Save does not store the credential and does not upload a qcow. The CLI and a workstation server do this. A hypervisor daemon saves the disk only.
+- Commits: the commit that adds this entry.

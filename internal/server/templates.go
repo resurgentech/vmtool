@@ -7,6 +7,7 @@ import (
 
 	"github.com/resurgentech/vmtool/internal/api"
 	"github.com/resurgentech/vmtool/internal/app"
+	"github.com/resurgentech/vmtool/internal/config"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
 
@@ -82,8 +83,14 @@ func (h *handlers) CreateTemplate(ctx context.Context, req api.CreateTemplateReq
 	save := derefStr(b.FromVm) != ""
 	v, err := h.withManager(ctx, req.Host, func(m app.Manager) (any, error) {
 		if save {
-			return h.svc.SaveTemplate(ctx, m, app.SaveTemplateInput{Host: req.Host, VM: derefStr(b.FromVm), Name: derefStr(b.Name),
-				Replace: b.Replace != nil && *b.Replace})
+			in := app.SaveTemplateInput{Host: req.Host, VM: derefStr(b.FromVm), Name: derefStr(b.Name),
+				Replace: b.Replace != nil && *b.Replace}
+			// The workstation records the login before it asks the host. The
+			// daemon saves the disk only; it does not read .images.
+			if h.role != config.RoleHypervisor {
+				in.Preface = true
+			}
+			return h.svc.SaveTemplate(ctx, m, in)
 		}
 		return h.guestSvc(ctx).PrepareTemplate(ctx, m, app.PrepareTemplateInput{Host: req.Host, Image: derefStr(b.Image), Pool: derefStr(b.Pool)})
 	})

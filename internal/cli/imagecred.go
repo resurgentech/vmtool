@@ -27,10 +27,9 @@ func (f *imageCredFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.keydir, "ssh-keydir", "", "directory holding id_ed25519 and id_ed25519.pub; requires --ssh-user and --ssh-pass")
 }
 
-// resolve reads the flags. --creds together with any --ssh-* flag is a usage
-// error, before a directory is opened. A terminal with nothing supplied is
-// prompted; the password is masked and each value is typed twice.
-func (f *imageCredFlags) resolve(cmd *cobra.Command) (app.ImageCredInput, error) {
+// input reads the flags. --creds together with any --ssh-* flag is a usage
+// error, before a directory is opened. It does not prompt.
+func (f *imageCredFlags) input(cmd *cobra.Command) (app.ImageCredInput, error) {
 	in := app.ImageCredInput{
 		CredsDir: f.creds,
 		User:     f.user,
@@ -45,6 +44,22 @@ func (f *imageCredFlags) resolve(cmd *cobra.Command) (app.ImageCredInput, error)
 		op := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 		return app.ImageCredInput{}, usageError(fmt.Errorf("%s: --creds cannot be combined with --ssh-user, --ssh-pass, or --ssh-keydir", op))
 	}
+	return in, nil
+}
+
+// resolve reads the flags and, on a terminal with nothing supplied, prompts.
+// The password is masked and each value is typed twice.
+func (f *imageCredFlags) resolve(cmd *cobra.Command) (app.ImageCredInput, error) {
+	in, err := f.input(cmd)
+	if err != nil {
+		return app.ImageCredInput{}, err
+	}
+	return promptIfTTY(cmd, in)
+}
+
+// promptIfTTY prompts when in still needs a login and stdin is a terminal.
+// A non-terminal returns in unchanged so the app can refuse it.
+func promptIfTTY(cmd *cobra.Command, in app.ImageCredInput) (app.ImageCredInput, error) {
 	if !in.NeedsPrompt() {
 		return in, nil
 	}

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
 
@@ -389,6 +390,7 @@ const requirementsPointer = `Before cloning, check the template requirements: RE
 
 func templatesSaveCmd(e *env) *cobra.Command {
 	var replace bool
+	var creds imageCredFlags
 	cmd := &cobra.Command{
 		Use:   "save <host>/<vm> <name>",
 		Short: "Save a shut-off VM on a thin pool as a project template",
@@ -410,19 +412,40 @@ That is all vmtool checks. It does not check that the disk is fit to clone:
 that the guest was shut down cleanly and not booted since its reset, that it has
 no machine-id, keys, tokens or logins that every clone must not share, that
 create can still log in and grow it. The author does that: see the README,
-"What a template must be".`,
+"What a template must be".
+
+The login is copied from .machines/<vm>.<host>.vmtool/ into .images/<name>/.
+When that folder is absent, pass --creds, or --ssh-user and --ssh-pass
+(optional --ssh-keydir), or set VMTOOL_SSH_USER and VMTOOL_SSH_PASSWORD.
+--creds cannot be combined with --ssh-user, --ssh-pass, or --ssh-keydir, and
+none of those flags may be added when the VM folder is already the login.
+The password is not written into the volume.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			in, err := creds.input(cmd)
+			if err != nil {
+				return err
+			}
 			ref, err := app.ParseVMRef(args[0], e.resolver().Local())
 			if err != nil {
 				return printAppErr(err)
+			}
+			if in.NeedsPrompt() {
+				st, statErr := os.Lstat(vmtool.CredsDir(ref.Host, ref.Name))
+				if statErr != nil || !st.IsDir() {
+					in, err = promptIfTTY(cmd, in)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			m, release, err := e.resolver().Resolve(ref.Host)
 			if err != nil {
 				return err
 			}
 			defer release()
-			t, err := e.service("").SaveTemplate(cmd.Context(), m, app.SaveTemplateInput{Host: ref.Host, VM: ref.Name, Name: args[1], Replace: replace})
+			t, err := e.service("").SaveTemplate(cmd.Context(), m, app.SaveTemplateInput{
+				Host: ref.Host, VM: ref.Name, Name: args[1], Replace: replace, Preface: true, Cred: in})
 			if err != nil {
 				return printAppErrFor(cmd, err)
 			}
@@ -443,12 +466,15 @@ create can still log in and grow it. The author does that: see the README,
 		},
 	}
 	cmd.Example = `  vmtool templates save hv1/build1 t1-tpl
+  vmtool templates save hv1/build1 t1-tpl --ssh-user USER --ssh-pass PASS
   vmtool templates save --json hv1/build1 t1-tpl --replace
 
   Tip: the VM must be shut off first (vmtool stop, then wait). With --json the
   template is the API's TemplateInfo on stdout (extra_disks lists the VM's
-  other disks, which are not part of it); the notes go to stderr.`
+  other disks, which are not part of it); the notes go to stderr.
+  --creds cannot be combined with --ssh-user, --ssh-pass, or --ssh-keydir.`
 	cmd.Flags().BoolVar(&replace, "replace", false, "replace the saved template of that name (never an image template or a cached image)")
+	creds.add(cmd)
 	return cmd
 }
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -150,10 +152,30 @@ func TestWorkstationForwardsSaveTemplate(t *testing.T) {
 	m.info.State = vmtool.StateShutoff
 	hv, pool, hvLog := hypervisor(t, m, callerToken)
 	ws := workstation(t, hv.URL, pool, callerToken, &handlers{})
-	r := httptest.NewRequest("POST", "/v1/hosts/veritech01/templates", strings.NewReader(`{"from_vm":"vm1","name":"proj2","replace":true}`))
+	body := `{"from_vm":"vm1","name":"proj2","replace":true}`
+	r := httptest.NewRequest("POST", "/v1/hosts/veritech01/templates", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+callerToken)
 	rec := httptest.NewRecorder()
+	ws.ServeHTTP(rec, r)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "no image credential supplied") {
+		t.Fatalf("missing login: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(strings.Join(m.got(), "|"), "SaveTemplate") {
+		t.Errorf("daemon was asked to save with no login: %q", m.got())
+	}
+	m.reset()
+	dir := vmtool.CredsDir("veritech01", "vm1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "password.yml"), []byte("username: bot\npassword: PLACEHOLDER-not-a-secret-7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = httptest.NewRequest("POST", "/v1/hosts/veritech01/templates", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+callerToken)
+	rec = httptest.NewRecorder()
 	ws.ServeHTTP(rec, r)
 	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"extra_disks":["vdb"]`) {
 		t.Fatalf("save: %d %s", rec.Code, rec.Body)
