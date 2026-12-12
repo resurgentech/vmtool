@@ -81,6 +81,11 @@ is missing, it is first fetched from the store, so the IdentityFile of the
 ssh-config block exists. With the folder there the store is not contacted.
 Anything it has to say goes to stderr.
 
+Given the SSH name (the ssh-config block's form) and a VM folder with
+no id_ed25519, it says in one line on stderr that ssh through the block
+cannot log in, names 'vmtool exec' and 'vmtool ssh' and the playbook that
+gives a bot key (rotate_bot.yml), and opens the tunnel anyway.
+
 The VM is host/vm, or its SSH name <vm>.<host>.vmtool (what the block from
 'vmtool ssh-config' passes). The host name has no dots; the VM name may.
 
@@ -95,7 +100,7 @@ The VM is host/vm, or its SSH name <vm>.<host>.vmtool (what the block from
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			conn, err := openTunnel(ctx, e, args[0])
+			conn, err := openTunnel(ctx, e, args[0], cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -108,15 +113,17 @@ The VM is host/vm, or its SSH name <vm>.<host>.vmtool (what the block from
 // the host's daemon for a configured one (the own name too, when it is listed). arg is host/vm, or the VM SSH name
 // <vm>.<host>.vmtool that ssh passes (%n). The suffix is matched ignoring
 // case so a wrong-case name gets ParseSSHName's message, not a host/vm one.
-func openTunnel(ctx context.Context, e *env, arg string) (io.ReadWriteCloser, error) {
+func openTunnel(ctx context.Context, e *env, arg string, stderr io.Writer) (io.ReadWriteCloser, error) {
 	r := e.resolver()
 	var ref app.VMRef
+	sshName := false
 	if !strings.Contains(arg, "/") && strings.HasSuffix(strings.ToLower(arg), vmtool.SSHNameSuffix) {
 		host, vm, err := vmtool.ParseSSHName(arg)
 		if err != nil {
 			return nil, err
 		}
 		ref = app.VMRef{Host: host, Name: vm}
+		sshName = true
 	} else {
 		var err error
 		if ref, err = r.ParseVM(arg); err != nil {
@@ -133,6 +140,15 @@ func openTunnel(ctx context.Context, e *env, arg string) (io.ReadWriteCloser, er
 	e.service("").FetchMissingVMCreds(setup, ref, func(ctx context.Context) (string, error) {
 		return tunnelVMUUID(ctx, e, ref)
 	})
+
+	// ssh came through the ssh-config block, whose IdentityFile is the
+	// folder's id_ed25519 and which has BatchMode yes: without the key ssh
+	// fails, so say why. vmtool's own ssh passes host/vm and stays quiet.
+	if sshName {
+		if a, _ := vmtool.LookupVMAuth(ref.Host, ref.Name); a.KeyPath == "" {
+			fmt.Fprintln(stderr, tunnelNoKeyNotice(ref))
+		}
+	}
 
 	if ref.Host == r.Local() && !r.OwnListed() {
 		ip, err := tunnelVMIP(e, ref)
@@ -163,4 +179,15 @@ func openTunnel(ctx context.Context, e *env, arg string) (io.ReadWriteCloser, er
 		return nil, fmt.Errorf("unknown host %q; known hosts: %s", ref.Host, strings.Join(r.AllNames(), ", "))
 	}
 	return remote.Dial(setup, hosts.BaseURL(h), ref.Host, ref.Name, e.token, tunnelTLS)
+}
+
+// tunnelNoKeyNotice is the tunnel's one stderr line for an ssh-config login with no
+// bot key in the VM's folder. It names paths and commands only, never the
+// folder's contents.
+func tunnelNoKeyNotice(ref app.VMRef) string {
+	hv := ref.Host + "/" + ref.Name
+	return fmt.Sprintf("%s: %s/ has no id_ed25519, so ssh through the ssh-config block cannot log in; "+
+		"'vmtool exec %s' and 'vmtool ssh %s' reach the VM with its recorded login, "+
+		"and 'vmtool playbook %s rotate_bot.yml' (or setup_bot.yml) gives it a bot key",
+		vmtool.SSHName(ref.Host, ref.Name), vmtool.CredsDir(ref.Host, ref.Name), hv, hv, hv)
 }

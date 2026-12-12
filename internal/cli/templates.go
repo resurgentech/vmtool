@@ -38,11 +38,15 @@ and their VMs are not touched by any of these commands.
 
 Typical flow:
   vmtool images creds img1 --ssh-user USER --ssh-pass PASS  # when the image has no recorded login
-  vmtool create hv1/build1 img1 --pool nvme-thin            # no setup_bot.yml: the guest keeps that login
-  ...install what the project needs, reset the guest (README), shut it down...
+  vmtool create hv1/build1 img1 --pool nvme-thin --playbook setup_bot.yml  # bot's password and key
+  ...install as bot, clean histories, tokens and git credentials, reset the guest (README)...
   vmtool stop hv1/build1
-  vmtool templates save hv1/build1 t1-tpl                   # copies the login into .images/t1-tpl/
-  vmtool create hv1/job1 t1-tpl --pool nvme-thin`,
+  vmtool templates save hv1/build1 t1-tpl                   # copies bot's login into .images/t1-tpl/
+  vmtool create hv1/job1 t1-tpl --pool nvme-thin --playbook rotate_bot.yml  # its own bot login
+  ssh job1.hv1.vmtool true
+
+A password-only template (build VM made without setup_bot.yml) still works;
+rotate_bot.yml at create makes bot on the clone from it.`,
 	}
 	cmd.AddCommand(templatesListCmd(e), templatesPrepareCmd(e), templatesDeleteCmd(e), templatesPruneCmd(e), templatesSaveCmd(e), templatesExportCmd(e))
 	return cmd

@@ -999,7 +999,8 @@ None of these prompts; all take `--json`, and none needs the token gate.
 ./vmtool exec -t hv1/web -- top                     # -t: a live terminal (ssh -tt), like docker exec -it
 # exec holds that SSH session until the command exits. A command that must
 # outlive the session is started detached on the guest; ssh web.hv1.vmtool
-# goes through vmtool tunnel (vmtool ssh-config).
+# goes through vmtool tunnel (vmtool ssh-config) and needs a bot key in the
+# VM's folder: create with --playbook rotate_bot.yml for one.
 # REST: POST /v1/hosts/{h}/vms/{n}/exec and /v1/metal/{n}/exec take an optional
 # "stdin" string (API 2.1.0): text written to the command's stdin, then closed.
 # Never logged, never in an error or on a command line; bounded by the 1 MiB body limit.
@@ -1786,26 +1787,27 @@ alone; it breaks when the VM is customised.
    4). *If not met:* clones replay a dirty filesystem journal, or all share the
    identity of that last boot. Booting the build VM *after* `save` is fine: the
    template is a snapshot and does not change.
-2. **A login the image already carries, with password SSH allowed, and
-   passwordless sudo.** An image carries one login. Create copies it into
-   the new VM's `.machines/<vm>.<host>.vmtool/` folder (create still forgets
-   a folder left by an earlier VM of the name, `forgetCreds` in
+2. **One recorded login that the guest accepts, and passwordless sudo.**
+   An image carries one login, of one of two kinds: a password with password
+   SSH allowed (a Packer-style image: keep `ssh_pwauth: true` from
+   `/etc/cloud/cloud.cfg.d/99-vmtool.cfg`), or bot's key and password from
+   `setup_bot.yml` (a bot template: password SSH is then off, and create's
+   SSH wait and its playbooks log in with the key, `pkg/vmtool/sshwait.go`
+   and `pkg/vmtool/inventory.go`). Create copies the login into the new VM's
+   `.machines/<vm>.<host>.vmtool/` folder (create still forgets a folder
+   left by an earlier VM of the name, `forgetCreds` in
    `internal/app/create.go`) and does not fall through to a built-in login.
    Every clone of that image shares the login, including the key when the
-   record has one. The password is not in the qcow and not in an LVM tag.
-   Record it with `vmtool images creds <name>` before the first create.
-   Create logs in as that user, by password (ansible's `ansible_ssh_pass`,
-   so `sshpass` on the machine running create), and runs the grow step and
-   any playbook with become (`ansible_become: true`,
-   `pkg/vmtool/inventory.go`). So: **do not run `setup_bot.yml` on a
-   template's VM** (it deletes the image's user and installs
-   `/etc/ssh/sshd_config.d/01-vmtool-no-password.conf`, which turns password
-   login off), and keep `ssh_pwauth: true` from
-   `/etc/cloud/cloud.cfg.d/99-vmtool.cfg`. *If not met:* create refuses
-   before it builds a VM when the image has no record, or fails at the SSH
-   wait with `<host>/<vm> did not accept SSH within ...` (`wait_ssh`) when
-   the recorded login is not the one the guest accepts; the VM is left
-   defined and running in that second case.
+   record has one, until `rotate_bot.yml` gives the clone its own. The
+   password is not in the qcow and not in an LVM tag. `templates save`
+   records the build VM's folder; an image from elsewhere is recorded with
+   `vmtool images creds <name>` before the first create. Create runs the
+   grow step and any playbook with become (`ansible_become: true`,
+   `pkg/vmtool/inventory.go`). *If not met:* create refuses before it builds
+   a VM when the image has no record, or fails at the SSH wait with
+   `<host>/<vm> did not accept SSH within ...` (`wait_ssh`) when the
+   recorded login is not the one the guest accepts; the VM is left defined
+   and running in that second case.
 3. **No machine identity: an empty `/etc/machine-id`**, and
    `/var/lib/dbus/machine-id` a link to it or absent. vmtool does not
    regenerate it: systemd makes a new one at first boot only when the file is
@@ -1861,10 +1863,11 @@ alone; it breaks when the VM is customised.
    at the address wait with the UEFI hint (`the VM uses UEFI firmware; an image
    installed for BIOS does not boot under UEFI ...`); the VM is left running.
 9. **Nothing every clone must not share.** No private keys, tokens, `.env`
-   files, cloud or registry credentials, `authorized_keys` entries for one
-   machine's key (such as the `bot` key from `setup_bot.yml`), shell histories
-   or agent state. vmtool cannot see these, and **every clone, and everyone who
-   can reach any clone, gets them.** (hermes_setup's image build checks its
+   files, cloud or registry credentials, shell histories, git credentials or
+   agent state. vmtool cannot see these, and **every clone, and everyone who
+   can reach any clone, gets them.** On a bot template bot's key in
+   `authorized_keys` is the recorded login (item 2): every clone shares it
+   until `rotate_bot.yml` runs, which is why a clone runs it at create. (hermes_setup's image build checks its
    template home for `.ssh` and for `KEY=` lines before its reset: `docs/IMAGE.md`,
    step 5.)
 10. **On a thin pool, shut off.** The one item `templates save` checks, with
@@ -1874,29 +1877,39 @@ alone; it breaks when the VM is customised.
 
 1. The base image needs a recorded login before create. `just generate`
    writes one beside the image. An image already in the store has none until
-   `vmtool images creds img1 --ssh-user USER --ssh-pass PASS`. Create a build
-   VM on the thin pool **without** `--playbook setup_bot.yml`, so the guest
-   keeps that login:
-   `vmtool create hv1/build1 img1 --pool nvme-thin --disk-size 40`.
-2. Install what the project needs: `vmtool playbook hv1/build1 ...` or
-   `vmtool exec hv1/build1 -- ...`.
-3. Reset the guest as the last thing: the optional reset playbook
+   `vmtool images creds img1 --ssh-user USER --ssh-pass PASS`. Create the
+   build VM on the thin pool with `setup_bot.yml`, so its folder holds bot's
+   password and key (with a store, the hand-off pushes them):
+   `vmtool create hv1/build1 img1 --pool nvme-thin --disk-size 40 --playbook setup_bot.yml`.
+2. Install what the project needs, as bot: `vmtool playbook hv1/build1 ...`,
+   `vmtool exec hv1/build1 -- ...` or `ssh build1.hv1.vmtool`. User config
+   under `~bot` is fine; it is what every clone starts with.
+3. Clean what no clone may share (item 9): shell histories, tokens, git
+   credentials and any other key or login made while installing.
+4. Reset the guest as the last thing: the optional reset playbook
    (below) runs the reset commands and powers the VM off, so wait for it to be
    shut off; or run the same commands by hand (what the images' last
    provisioner does: the GRUB and EFI loader steps, `apt-get clean`, delete
    root's history and the `127.0.1.1` line, `cloud-init clean --machine-id
    --logs`), then `vmtool stop hv1/build1` and wait for it to be shut off. Do
    not boot it again.
-4. Check items 2 and 9 yourself; no playbook can.
-5. `vmtool templates save hv1/build1 t1-tpl`. That copies the build VM's
-   login into `.images/t1-tpl/` and then snapshots the disk.
-6. Test a clone the way it will be used: `vmtool create hv1/test1 t1-tpl --pool
-   nvme-thin --playbook setup_bot.yml`. It should come up with its own hostname
-   and machine-id, and `ssh test1.hv1.vmtool true` should work. Delete the test
-   VM afterwards.
+5. Check items 2 and 9 yourself; no playbook can.
+6. `vmtool templates save hv1/build1 t1-tpl`. That copies the build VM's
+   folder (bot's password and key) into `.images/t1-tpl/` and then snapshots
+   the disk.
+7. Test a clone the way it will be used: `vmtool create hv1/test1 t1-tpl --pool
+   nvme-thin --playbook rotate_bot.yml`, so the clone gets its own bot
+   password and key. It should come up with its own hostname and machine-id,
+   and `ssh test1.hv1.vmtool true` should work. Further playbooks go through
+   `vmtool playbook hv1/test1 ...` (create takes one `--playbook`). Delete the
+   test VM afterwards.
+
+A password-only template (a build VM made without `setup_bot.yml`) still
+works: its clones log in by the image's password, and `--playbook
+rotate_bot.yml` at create makes bot on the clone from it.
 
 **The optional reset playbook.** `ansible/playbooks/image_reset.yml` is the
-author's shortcut for step 3, and vmtool never runs it itself. It runs the
+author's shortcut for step 4, and vmtool never runs it itself. It runs the
 same commands as the last provisioner of the `packer_images` templates
 (`cloud-init status --wait`, the GRUB command-line cleanup and `update-grub`,
 `grub-install --removable` when the loader is missing, `systemctl mask
@@ -2112,6 +2125,20 @@ any more. The block runs `vmtool tunnel %n` in vmtool's working directory
 command finds one ([The client's key](#the-clients-key)). It uses `%n`
 because ssh lowercases `%h`.
 
+The block is for a key login only: it logs in as `bot` with
+`.machines/<vm>.<host>.vmtool/id_ed25519` and has `BatchMode yes`, so ssh
+fails at once instead of prompting for a password. A VM whose folder has no
+`id_ed25519` (a clone of a password-only image, made without
+`rotate_bot.yml`) is reached with `vmtool exec hv1/web` or `vmtool ssh
+hv1/web`, which use the VM's recorded login, or given a key with `vmtool
+playbook hv1/web rotate_bot.yml`; `vmtool tunnel` says so in one line on
+stderr. vmtool's own ssh (exec, ssh, create's wait, Ansible) names the VM
+`host/vm`, which the block never matches, so `BatchMode` does not touch it.
+
+A clone that should answer plain ssh is made with `--playbook
+rotate_bot.yml`, which gives it its own bot password and key; further
+playbooks go through `vmtool playbook`.
+
 `vmtool exec` is one command over this same tunnel, and it holds the session
 until the command exits. A command that must keep running if the session
 drops is started detached on the guest, from `ssh web.hv1.vmtool`.
@@ -2160,7 +2187,7 @@ owner. On a VM it disables password login for every user with
 `/etc/ssh/sshd_config.d/01-vmtool-no-password.conf`, which sorts before
 cloud-init's `50-cloud-init.conf` (sshd keeps the first value it reads),
 and checks the effective policy with `sshd -T` before it removes packer.
-Re-running it fixes a VM set up by an older version. `rotate_bot.yml` replaces bot's password and key. `commission.yml` is refused for machines except through
+Re-running it fixes a VM set up by an older version. `rotate_bot.yml` replaces bot's password and key; a clone of a template runs it at create (`--playbook rotate_bot.yml`) so it does not share the template's login. `commission.yml` is refused for machines except through
 `add --kind alien --commission`. A VM delete or create never touches a
 registered machine's `.machines` entry, and VM and machine names cannot collide.
 

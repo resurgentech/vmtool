@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -309,5 +311,96 @@ func TestTunnelSSHNameRefusals(t *testing.T) {
 	}
 	if lookups, dials := f.calls(); len(lookups)+len(dials) != 0 {
 		t.Fatalf("lookups %v dials %v", lookups, dials)
+	}
+}
+
+// noKeyLine is what the tunnel says, on stderr, when ssh came through the
+// ssh-config block (the <vm>.<host>.vmtool form) and the VM's folder has no
+// bot key for the block's IdentityFile.
+const noKeyLine = "web.ws.vmtool: .machines/web.ws.vmtool/ has no id_ed25519, so ssh through the ssh-config block cannot log in; " +
+	"'vmtool exec ws/web' and 'vmtool ssh ws/web' reach the VM with its recorded login, " +
+	"and 'vmtool playbook ws/web rotate_bot.yml' (or setup_bot.yml) gives it a bot key\n"
+
+const tunnelPlaceholderPass = "PLACEHOLDER-not-a-secret-1"
+
+// tunnelFolder writes .machines/web.ws.vmtool/ in the current directory with
+// password.yml and, when key is set, id_ed25519 and id_ed25519.pub.
+func tunnelFolder(t *testing.T, key bool) {
+	t.Helper()
+	dir := vmtool.CredsDir("ws", "web")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pw := "username: packer\npassword: " + tunnelPlaceholderPass + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "password.yml"), []byte(pw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if key {
+		for _, f := range []string{"id_ed25519", "id_ed25519.pub"} {
+			if err := os.WriteFile(filepath.Join(dir, f), []byte("PLACEHOLDER-not-a-secret-2"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// The ssh-config form with no bot key in the folder: one line on stderr,
+// and the tunnel still opens and pipes.
+func TestTunnelNoKeyLine(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		arg         string
+		folder, key bool
+		wantLine    bool
+	}{
+		{"ssh name, password only", "web.ws.vmtool", true, false, true},
+		{"ssh name, no folder", "web.ws.vmtool", false, false, true},
+		{"ssh name, key", "web.ws.vmtool", true, true, false},
+		{"host/vm, password only", "ws/web", true, false, false},
+		{"host/vm, no folder", "ws/web", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fakeTunnel(t, nil)
+			dir := tunnelWorkdir(t, 0)
+			t.Chdir(dir)
+			if tc.folder {
+				tunnelFolder(t, tc.key)
+			}
+			var out bytes.Buffer
+			errOut, err := runTunnel(t, dir, strings.NewReader("ssh bytes"), &out, tc.arg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != "ssh bytes" {
+				t.Fatalf("stdout %q, want only the stream", out.String())
+			}
+			want := ""
+			if tc.wantLine {
+				want = noKeyLine
+			}
+			if errOut != want {
+				t.Fatalf("stderr\n got %q\nwant %q", errOut, want)
+			}
+			if strings.Contains(errOut, tunnelPlaceholderPass) || strings.Contains(errOut, "PLACEHOLDER-not-a-secret-2") {
+				t.Fatalf("stderr carries credential material: %q", errOut)
+			}
+			if _, dials := f.calls(); len(dials) != 1 {
+				t.Fatalf("dials %v, want one", dials)
+			}
+		})
+	}
+}
+
+// The help says what the block is for and what the tunnel's line means.
+func TestTunnelAndSSHConfigHelpMentionBatchMode(t *testing.T) {
+	e := &env{dir: t.TempDir()}
+	sc := sshConfigCmd(e).Long
+	for _, want := range []string{"BatchMode yes", "vmtool exec", "vmtool ssh", "rotate_bot.yml"} {
+		if !strings.Contains(sc, want) {
+			t.Errorf("ssh-config Long lacks %q", want)
+		}
+	}
+	if tl := tunnelCmd(e).Long; !strings.Contains(tl, "no id_ed25519") {
+		t.Errorf("tunnel Long lacks the no-key sentence")
 	}
 }

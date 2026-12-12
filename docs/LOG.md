@@ -3299,3 +3299,10 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `rotate_bot.yml` is `setup_bot.yml` with the login no longer left alone. Every run generates a new password and a new ed25519 key, including when bot already has either. The new key is staged as `id_ed25519.rotate`, installed while the old key still works, and copied onto `id_ed25519` only after Ansible has logged in with it. Then `password.yml` is rewritten and `authorized_keys` keeps only the new key.
 - `setup_bot.yml` is unchanged, and `metal add` still runs it. `vmtool playbook hv1/web rotate_bot.yml` runs the new play. The README says `rotate_bot.yml` replaces bot's password and key.
 - Commits: the commit that adds this entry.
+
+## 2026-12-12 — R2 Bot templates in the docs; ssh-config BatchMode; the tunnel says why ssh cannot log in
+
+- The README's "What a template must be" item 2 says an image carries one recorded login the guest accepts: a password with password SSH allowed, or bot's key and password from `setup_bot.yml`. Item 9 no longer forbids bot's key in `authorized_keys`: on a bot template it is the recorded login, shared until `rotate_bot.yml` runs. The author's flow builds with `--playbook setup_bot.yml`, installs as bot, cleans histories, tokens and git credentials, and tests a clone with `--playbook rotate_bot.yml` and `ssh test1.hv1.vmtool true`. A password-only template still works. The `templates` help flow says the same.
+- `vmtool ssh-config` writes `BatchMode yes`, so ssh fails instead of prompting for a password. Its help and the README say the block is for a key login, and that a VM with no `id_ed25519` is reached with `vmtool exec` or `vmtool ssh`, or given a key with `vmtool playbook <host>/<vm> rotate_bot.yml`. vmtool's own ssh names the VM `host/vm` and is not matched by the block.
+- `vmtool tunnel <vm>.<host>.vmtool`, when the VM's folder has no `id_ed25519` after the store fetch, writes one line to stderr naming the folder, `vmtool exec`, `vmtool ssh` and `rotate_bot.yml` (or `setup_bot.yml`), then opens the tunnel. The `host/vm` form stays quiet. No spec change.
+- Commits: the commit that adds this entry.

@@ -21,6 +21,12 @@ the bot key kept in .machines/<vm>.<host>.vmtool/:
   ssh web.hv1.vmtool
   scp f vt-r7.hv2.vmtool:/tmp/x
 
+The block is for a key login only. It has 'BatchMode yes', so ssh fails
+instead of prompting for a password (no askpass window). A VM whose folder
+has no id_ed25519 (an image's password login) is reached with
+'vmtool exec <host>/<vm>' or 'vmtool ssh <host>/<vm>', or given a bot key
+with 'vmtool playbook <host>/<vm> rotate_bot.yml'.
+
 The block is fixed: nothing to regenerate when VMs come and go. Remove an old
 'Host */*' block first; it has no credentials folder behind it any more. The
 host name has no dots; the VM name may (a.b.hv1.vmtool is VM a.b on
@@ -51,7 +57,9 @@ and needs VMTOOL_TOKEN in the environment (or in .env there).`,
 }
 
 // sshConfigBlock is the 'Host *.vmtool' block for the absolute working
-// directory dir. It uses %n, the name as typed, not %h, which ssh lowercases
+// directory dir. BatchMode yes makes a login without the key fail rather
+// than prompt; vmtool's own ssh passes host/vm, which this block never
+// matches, so it is not affected. It uses %n, the name as typed, not %h, which ssh lowercases
 // (a VM with capitals would miss its folder). ssh expands % tokens in both
 // ProxyCommand and IdentityFile, so a % in dir is written %%. ssh runs ProxyCommand as `$SHELL -c "exec <line>"`,
 // so the line is `sh -c '<script>'`: the directory is shell-quoted inside
@@ -73,6 +81,7 @@ func sshConfigBlock(dir string) (string, error) {
     User bot
     IdentityFile "%s/.machines/%%n/id_ed25519"
     IdentitiesOnly yes
+    BatchMode yes
     StrictHostKeyChecking no
     UserKnownHostsFile /dev/null
 `, shellQuote(script), ident), nil

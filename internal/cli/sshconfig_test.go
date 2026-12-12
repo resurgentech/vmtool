@@ -24,6 +24,7 @@ func TestSSHConfigGolden(t *testing.T) {
     User bot
     IdentityFile "` + abs + `/.machines/%n/id_ed25519"
     IdentitiesOnly yes
+    BatchMode yes
     StrictHostKeyChecking no
     UserKnownHostsFile /dev/null
 `
@@ -87,7 +88,7 @@ func TestSSHConfigQuotingExact(t *testing.T) {
 	}
 	for _, c := range cases {
 		want := "Host *.vmtool\n    ProxyCommand " + c.proxy + "\n    User bot\n    IdentityFile " + c.identity +
-			"\n    IdentitiesOnly yes\n    StrictHostKeyChecking no\n    UserKnownHostsFile /dev/null\n"
+			"\n    IdentitiesOnly yes\n    BatchMode yes\n    StrictHostKeyChecking no\n    UserKnownHostsFile /dev/null\n"
 		if got := sshBlock(t, c.dir); got != want {
 			t.Errorf("dir %q:\ngot\n%s\nwant\n%s", c.dir, got, want)
 		}
