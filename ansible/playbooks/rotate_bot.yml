@@ -1,0 +1,431 @@
+---
+# Rotate bot's password and key pair.
+# This playbook always replaces bot's password and key pair, including
+# when bot already exists and already has a password or a key.
+# setup_bot.yml is the one that leaves an existing login alone.
+#
+# The new key is written as id_ed25519.rotate (and id_ed25519.rotate.pub)
+# beside the live files. The guest is given that public key while the old
+# key still works. Ansible logs in with the .rotate private key, and the
+# .rotate file is copied onto id_ed25519 only after the new key has logged in.
+# Then password.yml is rewritten, the old key is removed from
+# authorized_keys, and the .rotate files are deleted.
+#
+# Copies packer's groups and sudoers, writes the new password and ed25519
+# keypair on the control host to vmtool_machines_dir (vmtool always sets
+# it: .machines/<vm>.<host>.vmtool/ for VMs, .machines/<name>/ for metal/alien;
+# run by hand without it: .machines/<inventory_hostname>/), then disables
+# SSH password login, moves GUI autologin (gdm3/lightdm) to bot, and
+# deletes packer.
+#
+# With -e vmtool_kind=metal (or alien) the machine has an owner: password
+# login is disabled for bot only and display-manager autologin is untouched.
+#
+# Sudoers, the sshd drop-in, autologin, and an already-absent packer are
+# safe to run again. The password and the key are not: every run replaces
+# them. A failure before the live files are replaced leaves the previous
+# login in place.
+- name: Rotate bot user and local credentials
+  hosts: all
+  become: true
+  vars:
+    src_user: packer
+    dest_user: bot
+    project_root: "{{ playbook_dir | dirname | dirname }}"
+    machines_dir: "{{ vmtool_machines_dir | default(project_root + '/.machines/' + inventory_hostname) }}"
+    # vm | metal | alien. Non-vm machines keep their sshd policy for other users.
+    vmtool_kind: vm
+    bot_sshd_dropin: /etc/ssh/sshd_config.d/01-vmtool-bot.conf
+
+  handlers:
+    - name: Restart ssh
+      systemd:
+        name: ssh
+        state: restarted
+
+    - name: Restart gdm3
+      systemd:
+        name: gdm3
+        state: restarted
+
+    - name: Restart lightdm
+      systemd:
+        name: lightdm
+        state: restarted
+
+  tasks:
+    - name: Ensure local machines directory exists
+      file:
+        path: "{{ machines_dir }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    - name: Remove leftover staging key files
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ machines_dir }}/id_ed25519.rotate"
+        - "{{ machines_dir }}/id_ed25519.rotate.pub"
+      delegate_to: localhost
+      become: false
+
+    - name: Generate ed25519 keypair
+      command: ssh-keygen -t ed25519 -N '' -f {{ machines_dir }}/id_ed25519.rotate -C bot@{{ inventory_hostname }}
+      delegate_to: localhost
+      become: false
+
+    - name: Lock down staging private key
+      file:
+        path: "{{ machines_dir }}/id_ed25519.rotate"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Generate a safe password for bot
+      set_fact:
+        bot_password: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
+      no_log: true
+
+    - name: Check if packer user exists
+      command: id -u {{ src_user }}
+      register: packer_id
+      failed_when: false
+      changed_when: false
+
+    - name: Check if bot user exists
+      command: id -u {{ dest_user }}
+      register: dest_id
+      failed_when: false
+      changed_when: false
+
+    - name: Get packer groups
+      command: id -nG {{ src_user }}
+      register: packer_groups
+      changed_when: false
+      when: packer_id.rc == 0
+
+    - name: Get packer passwd entry
+      command: getent passwd {{ src_user }}
+      register: packer_passwd
+      changed_when: false
+      when: packer_id.rc == 0
+
+    - name: Inherit groups and shell from packer
+      set_fact:
+        bot_groups: "{{ packer_groups.stdout.split() | reject('equalto', src_user) | list }}"
+        bot_shell: "{{ packer_passwd.stdout.split(':')[6] }}"
+      when: packer_id.rc == 0
+
+    - name: Default groups and shell for a new bot
+      set_fact:
+        bot_groups: [sudo]
+        bot_shell: /bin/bash
+      when:
+        - packer_id.rc != 0
+        - dest_id.rc != 0
+
+    - name: Check for packer sudoers drop-in
+      stat:
+        path: /etc/sudoers.d/{{ src_user }}
+      register: packer_sudoers
+      when: packer_id.rc == 0
+
+    - name: Read packer sudoers drop-in
+      slurp:
+        src: /etc/sudoers.d/{{ src_user }}
+      register: packer_sudoers_content
+      when:
+        - packer_sudoers.stat.exists | default(false)
+
+    - name: Check for bot sudoers drop-in
+      stat:
+        path: /etc/sudoers.d/{{ dest_user }}
+      register: bot_sudoers
+
+    - name: Create or update bot user
+      user:
+        name: "{{ dest_user }}"
+        groups: "{{ bot_groups | default(omit) }}"
+        append: "{{ dest_id.rc == 0 and bot_groups is defined }}"
+        shell: "{{ bot_shell | default(omit) }}"
+        create_home: true
+        state: present
+
+    - name: Sudoers body from packer drop-in
+      set_fact:
+        bot_sudoers_body: "{{ packer_sudoers_content.content | b64decode | regex_replace(src_user, dest_user) }}"
+      when:
+        - packer_sudoers.stat.exists | default(false)
+        - packer_sudoers_content is defined
+        - packer_sudoers_content.content is defined
+
+    - name: Default sudoers body
+      set_fact:
+        bot_sudoers_body: "{{ dest_user }} ALL=(ALL) NOPASSWD:ALL\n"
+      when:
+        - bot_sudoers_body is not defined
+        - not bot_sudoers.stat.exists
+
+    - name: Write bot sudoers
+      copy:
+        dest: /etc/sudoers.d/{{ dest_user }}
+        content: "{{ bot_sudoers_body }}"
+        mode: "0440"
+        validate: visudo -cf %s
+      when: bot_sudoers_body is defined
+
+    - name: Authorize the new bot key while the old key still works
+      authorized_key:
+        user: "{{ dest_user }}"
+        key: "{{ lookup('file', machines_dir + '/id_ed25519.rotate.pub') }}"
+        state: present
+
+    - name: Set bot password
+      user:
+        name: "{{ dest_user }}"
+        password: "{{ bot_password | password_hash('sha512') }}"
+      no_log: true
+
+    # Always reconnect, including when the play is already bot: the reset is
+    # the proof that the staging key works before the live files change.
+    # Add to ansible_ssh_common_args, never replace it: vmtool's inventory
+    # carries a VM's ProxyCommand (vmtool tunnel host/vm) in it, and
+    # without the proxy ssh tries to resolve "host/vm" as a DNS name.
+    # The default is for a hand-run inventory that sets no args.
+    - name: Switch remaining tasks to the new bot key
+      set_fact:
+        ansible_user: bot
+        ansible_ssh_user: bot
+        ansible_ssh_private_key_file: "{{ machines_dir }}/id_ed25519.rotate"
+        ansible_ssh_pass: ""
+        ansible_password: ""
+        ansible_ssh_common_args: "{{ (ansible_ssh_common_args | default('-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR')) ~ ' -o IdentitiesOnly=yes' }}"
+
+    - name: Reset SSH connection as bot
+      meta: reset_connection
+
+    - name: Publish the new private key
+      copy:
+        src: "{{ machines_dir }}/id_ed25519.rotate"
+        dest: "{{ machines_dir }}/id_ed25519"
+        mode: "0600"
+        remote_src: true
+      delegate_to: localhost
+      become: false
+
+    - name: Publish the new public key
+      copy:
+        src: "{{ machines_dir }}/id_ed25519.rotate.pub"
+        dest: "{{ machines_dir }}/id_ed25519.pub"
+        mode: "0600"
+        remote_src: true
+      delegate_to: localhost
+      become: false
+
+    - name: Write username/password pair
+      copy:
+        dest: "{{ machines_dir }}/password.yml"
+        content: |
+          username: {{ dest_user }}
+          password: {{ bot_password }}
+        mode: "0600"
+      no_log: true
+      delegate_to: localhost
+      become: false
+
+    - name: Leave only the new key authorized
+      authorized_key:
+        user: "{{ dest_user }}"
+        key: "{{ lookup('file', machines_dir + '/id_ed25519.pub') }}"
+        state: present
+        exclusive: true
+
+    - name: Remove staging key files
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ machines_dir }}/id_ed25519.rotate"
+        - "{{ machines_dir }}/id_ed25519.rotate.pub"
+      delegate_to: localhost
+      become: false
+
+    - name: Show local credential path
+      debug:
+        msg: "Credentials stored at {{ machines_dir }}"
+      delegate_to: localhost
+      become: false
+
+    # VMs: password login off for every user. sshd keeps the first value it
+    # reads, and Include sshd_config.d/*.conf reads the files in lexical
+    # order, so this drop-in must sort before cloud-init's 50-cloud-init.conf
+    # (ssh_pwauth: true writes "PasswordAuthentication yes" there; images need
+    # it for vmtool's first login as packer). cloud-init's file is left alone:
+    # the order alone decides. Checked here, before packer is removed, so a
+    # failed run leaves packer in place and can be re-run. No rollback: password
+    # login on is the state the VM was already in.
+    - name: Disable SSH password authentication on a VM
+      when: vmtool_kind == 'vm'
+      block:
+        - name: Write VM no-password drop-in
+          copy:
+            dest: /etc/ssh/sshd_config.d/01-vmtool-no-password.conf
+            mode: "0644"
+            content: |
+              # Managed by vmtool rotate_bot.yml. Sorts before 50-cloud-init.conf.
+              PasswordAuthentication no
+              KbdInteractiveAuthentication no
+              PubkeyAuthentication yes
+          notify: Restart ssh
+
+        # Written by earlier versions of setup_bot; it sorted after
+        # 50-cloud-init.conf and so never took effect.
+        - name: Remove old VM drop-in
+          file:
+            path: /etc/ssh/sshd_config.d/99-disable-password-auth.conf
+            state: absent
+          notify: Restart ssh
+
+        - name: Validate full sshd config on the VM
+          command: sshd -t
+          changed_when: false
+
+        # bot and root: the setting must be global on a VM.
+        - name: Read effective sshd policy on the VM
+          command: sshd -T -C user={{ item }},host=localhost,addr=127.0.0.1
+          loop:
+            - "{{ dest_user }}"
+            - root
+          register: sshd_vm
+          changed_when: false
+
+        - name: Find sshd files that still allow password login
+          shell: grep -il '^passwordauthentication yes' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf || true
+          register: sshd_pw_yes
+          changed_when: false
+
+        # Keyword case varies by OpenSSH version.
+        - name: Check password login is disabled on the VM
+          assert:
+            that:
+              - item.stdout is search('(?im)^passwordauthentication no$')
+              - item.stdout is search('(?im)^kbdinteractiveauthentication no$')
+            fail_msg: "sshd still allows password login for {{ item.item }}; still says yes: {{ sshd_pw_yes.stdout_lines | join(', ') | default('none found', true) }}"
+          loop: "{{ sshd_vm.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+    # Metal/alien machines have owners with their own accounts: only bot
+    # loses password login, everyone else keeps the machine's sshd policy.
+    - name: Disable SSH password authentication for bot only
+      when: vmtool_kind != 'vm'
+      block:
+        - name: Write bot Match drop-in
+          copy:
+            dest: "{{ bot_sshd_dropin }}"
+            mode: "0644"
+            content: |
+              # Managed by vmtool rotate_bot.yml.
+              Match User {{ dest_user }}
+                  PasswordAuthentication no
+                  KbdInteractiveAuthentication no
+                  PubkeyAuthentication yes
+          notify: Restart ssh
+
+        - name: Validate full sshd config
+          command: sshd -t
+          changed_when: false
+
+        - name: Read effective sshd policy for bot
+          command: sshd -T -C user={{ dest_user }},host=localhost,addr=127.0.0.1
+          register: sshd_bot
+          changed_when: false
+
+        # Keyword case varies by OpenSSH version.
+        - name: Check bot has password login disabled
+          assert:
+            that:
+              - sshd_bot.stdout is search('(?im)^passwordauthentication no$')
+              - sshd_bot.stdout is search('(?im)^pubkeyauthentication yes$')
+            fail_msg: "{{ bot_sshd_dropin }} did not take effect for {{ dest_user }}"
+      rescue:
+        - name: Roll back bot Match drop-in
+          file:
+            path: "{{ bot_sshd_dropin }}"
+            state: absent
+
+        - name: Fail after rollback
+          fail:
+            msg: "bot sshd drop-in rolled back; sshd config unchanged. See the failed task above."
+
+    # GUI images (install_gui.yml / install_minimal_gui.yml) autologin packer.
+    # Point whichever display manager is present at bot; headless VMs skip this.
+    # Metal/alien desktops belong to their owner: leave autologin alone.
+    - name: Check for gdm3 config
+      stat:
+        path: /etc/gdm3/custom.conf
+      register: gdm3_conf
+
+    - name: Check for lightdm config
+      stat:
+        path: /etc/lightdm/lightdm.conf
+      register: lightdm_conf
+
+    - name: Configure gdm3 autologin for bot
+      ini_file:
+        path: /etc/gdm3/custom.conf
+        section: daemon
+        option: "{{ item.option }}"
+        value: "{{ item.value }}"
+        no_extra_spaces: true
+        mode: "0644"
+      loop:
+        - { option: AutomaticLoginEnable, value: "True" }
+        - { option: AutomaticLogin, value: "{{ dest_user }}" }
+      when:
+        - gdm3_conf.stat.exists
+        - vmtool_kind == 'vm'
+      notify: Restart gdm3
+
+    - name: Configure lightdm autologin for bot
+      ini_file:
+        path: /etc/lightdm/lightdm.conf
+        section: "Seat:*"
+        option: "{{ item.option }}"
+        value: "{{ item.value }}"
+        no_extra_spaces: true
+        mode: "0644"
+      loop:
+        - { option: autologin-user, value: "{{ dest_user }}" }
+        - { option: autologin-user-timeout, value: "0" }
+      when:
+        - lightdm_conf.stat.exists
+        - vmtool_kind == 'vm'
+      notify: Restart lightdm
+
+    # End packer's desktop session and log bot in before deleting packer.
+    - name: Apply display manager changes
+      meta: flush_handlers
+
+    - name: Remove packer sudoers drop-in
+      file:
+        path: /etc/sudoers.d/{{ src_user }}
+        state: absent
+
+    # Written by prep_machine.yml; inert once packer is gone, but don't leave it.
+    - name: Remove packer sshd Match drop-in
+      file:
+        path: /etc/ssh/sshd_config.d/01-vmtool-packer.conf
+        state: absent
+      notify: Restart ssh
+
+    - name: Remove packer user
+      user:
+        name: "{{ src_user }}"
+        state: absent
+        remove: true
+        force: true
+      when: dest_user != src_user

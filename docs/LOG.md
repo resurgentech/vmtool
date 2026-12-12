@@ -3293,3 +3293,9 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - The README `images push` example supplies a login. `just generate` is described as writing `.images/<template>/password.yml` and pushing with `--creds`. Save, export, and the author's flow say the login is copied into `.images/<name>/`, and that an image already in the store needs `images creds` first.
 - `create --ssh-user` and `--ssh-pass` say an empty flag uses the image's recorded login. The `templates` help example records that login before the build VM.
 - Commits: the commit that adds this entry.
+
+## 2026-12-12 — R1 Rotate bot's password and key
+
+- `rotate_bot.yml` is `setup_bot.yml` with the login no longer left alone. Every run generates a new password and a new ed25519 key, including when bot already has either. The new key is staged as `id_ed25519.rotate`, installed while the old key still works, and copied onto `id_ed25519` only after Ansible has logged in with it. Then `password.yml` is rewritten and `authorized_keys` keeps only the new key.
+- `setup_bot.yml` is unchanged, and `metal add` still runs it. `vmtool playbook hv1/web rotate_bot.yml` runs the new play. The README says `rotate_bot.yml` replaces bot's password and key.
+- Commits: the commit that adds this entry.
