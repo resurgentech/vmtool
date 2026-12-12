@@ -9,7 +9,7 @@ a handler.
 | Path | Contract |
 |---|---|
 | `openapi/vmtool.yaml` | Every HTTP endpoint `vmtool server` registers. oapi-codegen generates models, a stdlib `ServerInterface`, a strict wrapper, an embedded spec, and a test client (`internal/api`). |
-| `openapi/store.yaml` | The image and credential store's HTTP API (`vmtool-store`, 1.5.0), served by `cmd/vmtool-store`, not by `vmtool server`. Its own generated package, `internal/storeapi`; handled as `vmtool.yaml` is (see [The store](#the-store)). |
+| `openapi/store.yaml` | The image and credential store's HTTP API (`vmtool-store`, 1.6.0), served by `cmd/vmtool-store`, not by `vmtool server`. Its own generated package, `internal/storeapi`; handled as `vmtool.yaml` is (see [The store](#the-store)). |
 
 Interactive SSH from CLI (`vmtool ssh`) and TUI (`t`) execs `ssh` locally and
 is not an HTTP operation.
@@ -439,6 +439,14 @@ After a playbook run (success or failure) the folder is pushed when it changed;
 the record is fetched when the folder is missing, and once more after `ssh`
 exits 255. A daemon that reports no UUID (older than 2.3.0) gets no sync and one
 line saying to redeploy it.
+
+An image folder `.images/<name>/` (one trailing `.qcow2` stripped) holds
+`password.yml` and, when the image has a key, both key files. Its
+`.vmtool-source` marker is `store <sha256>` or `pending <sha256>` (64 lowercase
+hex). With no marker it is a local record. A libvirt UUID is refused. A
+credential write the store cannot be reached for is marked `pending` and the
+command succeeds with one notice. When the store holds neither spelling of the
+image, the folder stays local and unmarked.
 
 ### `fetchImage` and the relay
 

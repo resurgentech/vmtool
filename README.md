@@ -462,10 +462,16 @@ credentials or base images, by one authenticated `GET /v1/whoami` with a
 If the store fails during a store-mode command, the command still
 succeeds: credential writes land in `.machines/` marked pending, reads fall
 back to the cache, and one line says the store could not be reached and the
-credentials are only on this machine. There is no queue. Each cache folder
-has a `.vmtool-source` marker, `store <uuid>` (a copy of the store's record)
-or `pending <uuid>` (written here, not in the store; a folder with no marker
-counts as pending). In store mode the first command that uses a VM compares
+credentials are only on this machine. There is no queue. A VM folder
+`.machines/<vm>.<host>.vmtool/` has a `.vmtool-source` marker, `store <uuid>`
+(a copy of the store's record) or `pending <uuid>` (written here, not in the
+store; a folder with no marker counts as pending). An image folder
+`.images/<name>/` uses the same two words with the image sha256:
+`store <sha256>` or `pending <sha256>` (64 lowercase hex). An image folder
+with no marker is a local record. A credential write the store cannot be
+reached for is marked pending and the command succeeds with one notice. When the store
+holds neither spelling of the image, the folder stays local and unmarked.
+In store mode the first command that uses a VM compares
 the folder with the VM's current UUID (reported by its daemon, API 2.3.0 or
 newer):
 
@@ -514,17 +520,20 @@ store token that opens credentials and no S3 key; each holds at most a host
 token, which only reports its own VMs (below).
 
 ```bash
-vmtool images push ./img1.qcow2 --name img1   # file into the store
-vmtool images list --store                    # what the store holds
-vmtool images pull img1                       # store to a file
+vmtool images push ./img1.qcow2 --name img1 --ssh-user USER --ssh-pass PASS  # file and its login
+vmtool images creds img1 --ssh-user USER --ssh-pass PASS  # login for an image the store already holds
+vmtool images list --store                                # what the store holds
+vmtool images pull img1                                   # store to a file
 ```
 
 `vmtool hosts` shows a row for the store: whether it answers, its version
 and the name its token is known by. `just -f packer_images/justfile generate
-<template>` pushes the built image to the store as `<template>.qcow2` when
-`config.yml` has `server:` and `./vmtool` is built; when the store does not
-answer, or there is no `server:`, it copies to `image_dir` with a line saying
-so.
+<template>` writes `.images/<template>/password.yml` from the username and
+password it passes to packer, then pushes the built image as `<template>.qcow2`
+with `--creds .images/<template>` when `config.yml` has `server:` and `./vmtool`
+is built. When the store does not answer, or there is no `server:`, it copies
+the qcow to `image_dir` with a line saying so. The `.images/<template>/`
+directory is already there either way.
 
 #### The inventory
 
@@ -1682,7 +1691,11 @@ not used by a template or a cached image on the host. `--replace` replaces a
 saved template of that name (the new one is made first), never an image
 template or a cached image. A VM with extra disks (`vdb`...) is saved, with a
 warning: they are not part of the template. A template is created in the VM's
-own pool and belongs to that host.
+own pool and belongs to that host. Before the host is asked for the
+snapshot, save copies the VM's login from `.machines/build1.hv1.vmtool/` into
+`.images/t1-tpl/` (the password and the key files, not the VM's marker). When
+the VM folder is absent, save requires the same login as `images creds`. The
+password is not written into the volume.
 
 Clone it with `vmtool create hv1/job1 t1-tpl --pool nvme-thin`: the template's
 name is given as the image, and the host needs no copy of an image of that
@@ -1746,11 +1759,14 @@ size and SHA-256 and links it into place; an identical file already there is
 left as it is, a different one is refused, and there is no `--force`. After 24
 hours the export is gone and the pull answers 404 (make a new export). The first
 create on the other host builds that host's own template in a few seconds.
-With the store, `images push` sends the pulled file there, and `vmtool
-templates export hv1/t1-tpl --push` streams from the daemon into the store with
-no file on this machine (the store must be configured and answering; without
-one the command refuses before it asks the daemon). A daemon at API 2.4.0 or
-newer serves both routes.
+With the store, `images push` sends the pulled file there, and that push takes
+a login (`--creds`, or `--ssh-user` and `--ssh-pass`). `vmtool templates
+export hv1/t1-tpl --push` streams from the daemon into the store with no file
+on this machine (the store must be configured and answering; without one the
+command refuses before it asks the daemon). The export requires the login
+already recorded in `.images/t1-tpl/` and refuses before the host writes the
+volume when it is missing. `--push` stores that login with the image. A daemon
+at API 2.4.0 or newer serves both routes.
 
 ### What a template must be
 
@@ -1856,8 +1872,11 @@ alone; it breaks when the VM is customised.
 
 **The author's flow.**
 
-1. Create a build VM from a base image on the thin pool, **without**
-   `--playbook setup_bot.yml`, so it keeps the `packer` login:
+1. The base image needs a recorded login before create. `just generate`
+   writes one beside the image. An image already in the store has none until
+   `vmtool images creds img1 --ssh-user USER --ssh-pass PASS`. Create a build
+   VM on the thin pool **without** `--playbook setup_bot.yml`, so the guest
+   keeps that login:
    `vmtool create hv1/build1 img1 --pool nvme-thin --disk-size 40`.
 2. Install what the project needs: `vmtool playbook hv1/build1 ...` or
    `vmtool exec hv1/build1 -- ...`.
@@ -1869,7 +1888,8 @@ alone; it breaks when the VM is customised.
    --logs`), then `vmtool stop hv1/build1` and wait for it to be shut off. Do
    not boot it again.
 4. Check items 2 and 9 yourself; no playbook can.
-5. `vmtool templates save hv1/build1 t1-tpl`.
+5. `vmtool templates save hv1/build1 t1-tpl`. That copies the build VM's
+   login into `.images/t1-tpl/` and then snapshots the disk.
 6. Test a clone the way it will be used: `vmtool create hv1/test1 t1-tpl --pool
    nvme-thin --playbook setup_bot.yml`. It should come up with its own hostname
    and machine-id, and `ssh test1.hv1.vmtool true` should work. Delete the test

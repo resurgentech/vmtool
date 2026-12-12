@@ -3286,3 +3286,10 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 
 - The entry above landed as its own commit.
 - Commits: 3df9991b35e7fd54ba87325367e7f642d520dd14
+
+## 2026-12-12 — Docs match the image login
+
+- The store contract named in `spec/README.md` is 1.6.0. An image folder's marker is `store <sha256>` or `pending <sha256>`, and an image folder with no marker is a local record. A VM folder stays `store <uuid>`, and a VM folder with no marker still counts as pending.
+- The README `images push` example supplies a login. `just generate` is described as writing `.images/<template>/password.yml` and pushing with `--creds`. Save, export, and the author's flow say the login is copied into `.images/<name>/`, and that an image already in the store needs `images creds` first.
+- `create --ssh-user` and `--ssh-pass` say an empty flag uses the image's recorded login. The `templates` help example records that login before the build VM.
+- Commits: the commit that adds this entry.

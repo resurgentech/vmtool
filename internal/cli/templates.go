@@ -37,10 +37,11 @@ one is not met, are in the README, "What a template must be". The thick pools
 and their VMs are not touched by any of these commands.
 
 Typical flow:
-  vmtool create hv1/build1 img1 --pool nvme-thin   # no setup_bot.yml: keep the packer login
+  vmtool images creds img1 --ssh-user USER --ssh-pass PASS  # when the image has no recorded login
+  vmtool create hv1/build1 img1 --pool nvme-thin            # no setup_bot.yml: the guest keeps that login
   ...install what the project needs, reset the guest (README), shut it down...
   vmtool stop hv1/build1
-  vmtool templates save hv1/build1 t1-tpl
+  vmtool templates save hv1/build1 t1-tpl                   # copies the login into .images/t1-tpl/
   vmtool create hv1/job1 t1-tpl --pool nvme-thin`,
 	}
 	cmd.AddCommand(templatesListCmd(e), templatesPrepareCmd(e), templatesDeleteCmd(e), templatesPruneCmd(e), templatesSaveCmd(e), templatesExportCmd(e))
