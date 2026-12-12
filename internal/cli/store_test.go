@@ -242,6 +242,10 @@ func (s *cliStore) serveImages(w http.ResponseWriter, r *http.Request, out func(
 		out(201, s.imageMeta(name))
 	case !have:
 		out(404, map[string]string{"error": "not found"})
+	case r.Method == http.MethodDelete && !blob:
+		delete(s.images, name)
+		delete(s.updated, name)
+		w.WriteHeader(204)
 	case blob:
 		meta := s.imageMeta(name)
 		w.Header().Set("X-Image-SHA256", meta["sha256"].(string))

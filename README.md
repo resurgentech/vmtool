@@ -524,7 +524,11 @@ vmtool images push ./img1.qcow2 --name img1 --ssh-user USER --ssh-pass PASS  # f
 vmtool images creds img1 --ssh-user USER --ssh-pass PASS  # login for an image the store already holds
 vmtool images list --store                                # what the store holds
 vmtool images pull img1                                   # store to a file
+vmtool images delete --store img1                         # remove it (and its login) from the store
 ```
+
+`images delete --store` leaves each host's cached copy, the templates built
+from it and this machine's `.images/<name>/` record alone.
 
 `vmtool hosts` shows a row for the store: whether it answers, its version
 and the name its token is known by. `just -f packer_images/justfile generate

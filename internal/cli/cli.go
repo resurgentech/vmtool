@@ -1569,32 +1569,60 @@ type storeImagesJSON struct {
 
 func imagesDeleteCmd(e *env) *cobra.Command {
 	var pool, host string
+	var fromStore bool
 	cmd := &cobra.Command{
 		Use:   "delete <image>",
-		Short: "Delete a disk image from a storage pool",
+		Short: "Delete a disk image from a storage pool, or from the store",
+		Long: `Delete a disk image from a host's storage pool, or with --store from the store.
+
+--store removes the image from the store, and the store drops its recorded
+login with it. It does not touch a host's cached copy, the templates built
+from it, or this machine's .images/<name>/ record: remove a host's copy with
+'vmtool images delete --host', and stale templates with 'vmtool templates
+prune'. --store cannot be combined with --pool or --host.`,
 		Example: `  vmtool images delete base.qcow2
   vmtool images delete --json base.qcow2 --pool fast --host hv1
+  vmtool images delete --store base.qcow2
 
   Tip: with --json stdout is {"deleted": <image>, "pool": <pool>}; pool is
-  empty when the host's default pool was used.`,
+  empty when the host's default pool was used. With --store it is
+  {"deleted": <image>, "store": true}.`,
 		Args: cobra.ExactArgs(1),
-		RunE: withHost(e, &host, func(m app.Manager, cmd *cobra.Command, args []string) error {
-			if err := e.service("").DeleteImage(cmd.Context(), m, args[0], pool); err != nil {
-				return err
-			}
-			if jsonMode(cmd) {
-				return emit(cmd, map[string]string{"deleted": args[0], "pool": pool})
-			}
-			if pool == "" {
-				fmt.Printf("Image %q deleted from the host's default pool\n", args[0])
-			} else {
-				fmt.Printf("Image %q deleted from pool %q\n", args[0], pool)
-			}
-			return nil
-		}),
+	}
+	hostDelete := withHost(e, &host, func(m app.Manager, cmd *cobra.Command, args []string) error {
+		if err := e.service("").DeleteImage(cmd.Context(), m, args[0], pool); err != nil {
+			return err
+		}
+		if jsonMode(cmd) {
+			return emit(cmd, map[string]string{"deleted": args[0], "pool": pool})
+		}
+		if pool == "" {
+			fmt.Printf("Image %q deleted from the host's default pool\n", args[0])
+		} else {
+			fmt.Printf("Image %q deleted from pool %q\n", args[0], pool)
+		}
+		return nil
+	})
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if !fromStore {
+			return hostDelete(cmd, args)
+		}
+		if cmd.Flags().Changed("pool") || cmd.Flags().Changed("host") {
+			return usageError(errors.New("--store cannot be combined with --pool or --host"))
+		}
+		// Like list --store: the store is reached only with --store.
+		if err := e.service("").DeleteStoreImage(cmd.Context(), args[0]); err != nil {
+			return printAppErrFor(cmd, err)
+		}
+		if jsonMode(cmd) {
+			return emit(cmd, map[string]any{"deleted": args[0], "store": true})
+		}
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Image %q deleted from the store\n", args[0])
+		return err
 	}
 	cmd.Flags().StringVar(&pool, "pool", "", "storage pool containing the image (default: the host's default pool: \"default\" on a workstation, \"vmtool\" on a hypervisor)")
 	cmd.Flags().StringVar(&host, "host", "", "vmtool host to act on (default: this host)")
+	cmd.Flags().BoolVar(&fromStore, "store", false, "delete the image from the store instead of a host's pool (needs a store)")
 	return cmd
 }
 

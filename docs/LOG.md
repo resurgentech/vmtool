@@ -3306,3 +3306,8 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `vmtool ssh-config` writes `BatchMode yes`, so ssh fails instead of prompting for a password. Its help and the README say the block is for a key login, and that a VM with no `id_ed25519` is reached with `vmtool exec` or `vmtool ssh`, or given a key with `vmtool playbook <host>/<vm> rotate_bot.yml`. vmtool's own ssh names the VM `host/vm` and is not matched by the block.
 - `vmtool tunnel <vm>.<host>.vmtool`, when the VM's folder has no `id_ed25519` after the store fetch, writes one line to stderr naming the folder, `vmtool exec`, `vmtool ssh` and `rotate_bot.yml` (or `setup_bot.yml`), then opens the tunnel. The `host/vm` form stays quiet. No spec change.
 - Commits: the commit that adds this entry.
+
+## 2026-12-12 — `images delete --store`
+
+- `vmtool images delete --store <name>` deletes an image from the store through the existing store route (`DELETE /v1/images/{name}`, store API unchanged) and the app's `DeleteStoreImage`. The store drops the image's recorded login with it once neither spelling remains. A host's cached copy, templates built from it and `.images/<name>/` are left. `--store` with `--pool` or `--host` is a usage error (exit 2); with no store in use it refuses like the other store commands. `--json` prints `{"deleted": <name>, "store": true}`.
+- Commits: the commit that adds this entry.

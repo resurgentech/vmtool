@@ -42,6 +42,18 @@ func (s *Service) ListStoreImages(ctx context.Context) ([]StoreImage, error) {
 	return l, nil
 }
 
+// DeleteStoreImage removes an image from the store. Store mode only. The
+// store drops the image's recorded login with it once neither spelling of
+// the name remains. Hosts' cached copies, templates built from it and the
+// local record in .images/ are not touched.
+func (s *Service) DeleteStoreImage(ctx context.Context, name string) error {
+	cat, err := s.storeCatalog(ctx, "images delete")
+	if err != nil {
+		return err
+	}
+	return wrap("images delete", cat.Delete(ctx, name))
+}
+
 // progressReader reports the bytes read so far.
 type progressReader struct {
 	r        io.Reader
