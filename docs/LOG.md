@@ -3281,3 +3281,8 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `createTemplate` save may carry a credential object. On the workstation the VM folder and that object are two sources (400, no volume), neither source is 400 and no volume, and one source is copied to `.images/<name>/` before the host is asked. The object is not forwarded. The daemon ignores it. A workstation export or prepare is 400 when `.images/<name>/` has no login. REST does not prompt and does not read `VMTOOL_SSH_*`.
 - The TUI save form asks for a user and a password, each confirmed once, only when the VM folder is absent. A mismatch refuses once. Create no longer offers a packer login.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I8 commit ref
+
+- The entry above landed as its own commit.
+- Commits: 3df9991b35e7fd54ba87325367e7f642d520dd14
