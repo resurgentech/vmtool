@@ -31,13 +31,18 @@ a clean context, and XO reviews the report. When the user asks to run
 a request unattended (`/orch run`), the roadmap is accepted in advance
 and XO chains the two without stopping. Answer directly only when no
 code change is needed and the context is in hand, or when the user
-says to just do it.
+says to just do it. A small change the user asked for (one layer,
+under about 50 lines, no contract, secret, deploy setting or roadmap
+work touched) XO makes itself, in the session, after a one-line notice:
+the small-change lane in the orch plugin's `docs/ROLES.md`.
 
 ## Orch rules
 
 These add to the hard rules above; they do not replace them.
 
 1. **FOREMAN builds only from `ROADMAP.md`.** No scope from chat.
+   The roadmap holds planned work only: ARCHITECT writes it, FOREMAN
+   strikes finished steps, XO removes finished tranches.
 2. **`docs/LOG.md` is append-only.**
 3. **The gate stays green** for packages you touch before a commit.
    Default gate: `just check` (`.orch.json`).
@@ -45,6 +50,10 @@ These add to the hard rules above; they do not replace them.
    assumptions: context, question, decision, alternatives, confidence.
 5. **Secrets** never go in the roadmap, the reports or the log either
    (hard rule 3).
+6. **Notes go in reports.** Reasons, findings, the user's words and
+   loose ends go in `docs/reports/` (step, finding or XO report), not
+   the roadmap or the LOG. Every role reads the reports before it
+   works.
 
 ## Where to look
 
@@ -52,7 +61,7 @@ These add to the hard rules above; they do not replace them.
 |---|---|
 | The queue | `ROADMAP.md` (local, gitignored; `/orch init` makes one) |
 | What shipped | `docs/LOG.md` |
-| What was done, and the judgment calls | `docs/reports/` (local, gitignored): one file per built step, recap plus assumptions |
+| What was done, learned and decided | `docs/reports/` (local, gitignored): step reports (recap plus assumptions), finding reports, XO reports |
 | Roles and process | the orch plugin (`/orch`), or `.grok/agents/` for Grok |
 | Test stubs | `internal/testexec` |
 | The store's API and contract | `spec/openapi/store.yaml`, the store sections of [`spec/README.md`](spec/README.md); generated package `internal/storeapi` |
