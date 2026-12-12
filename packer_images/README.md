@@ -2,8 +2,11 @@
 
 Packer templates that build qcow2 VM images for vmtool and install them
 into a folder or the store. When `config.yml` has `server:`, `just generate`
-pushes the image to the store (`vmtool images push`, as `<template>.qcow2`);
+writes `.images/<template>/password.yml` from the username and password it
+passed to packer, then pushes the image to the store
+(`vmtool images push --creds .images/<template>`, as `<template>.qcow2`);
 if the store does not answer it says so and falls back to the folder.
+The `.images/<template>/` directory is already there either way.
 Otherwise it copies the image to `$VMTOOL_IMAGE_DIR`
 (default `<repo>/images/`); vmtool finds it through `image_dir` in
 `config.yml`, so set `image_dir` to the same folder. One template per directory in

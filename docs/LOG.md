@@ -3258,3 +3258,14 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - A clone forgets the old VM folder, then copies the image login into `.machines/<vm>.<host>.vmtool/`. `--noclone` leaves an existing folder alone and copies only when that folder is absent. After the domain exists, that VM folder is pushed. A failed push marks it pending, prints the existing notice, and does not fail the create. The image record stays.
 - `templates prepare` on the CLI and the workstation requires the same record and does not ask for another. A hypervisor daemon prepares the disk only.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I6 commit ref
+
+- The entry above landed as its own commit.
+- Commits: 337af12fd3de7054efb221e22c120479a46051c5
+
+## 2026-12-11 — I7 `just generate` writes the image login and pushes it
+
+- `just generate` writes `<repo>/.images/<template>/password.yml` from the username and password it already passes to packer, before the push, and with no key file. The push is `vmtool images push --name <template>.qcow2 --creds .images/<template>`. It does not pass an `--ssh-*` flag.
+- A store that does not answer still falls back to `image_dir`, and the `.images/<template>/` directory is already there. Any other push failure still exits 1. The shape checks fail if the push, the fallback, or the order of the copy goes away.
+- Commits: the commit that adds this entry.

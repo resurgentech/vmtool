@@ -30,12 +30,20 @@ generate template=default_template: (_check-template template)
     cd "{{ images / template }}" && PKR_VAR_distro="{{ template }}" PKR_VAR_output_directory="{{ output / template }}" packer build .
     img="{{ output / template / template }}"
     repo="{{ root }}/.."
+    # The image login is the username and password this build passed to
+    # packer, written before the push. No key file. The vmtool invocation
+    # stays in the repo root, so the record is <repo>/.images/<template>/.
+    # A store that does not answer still leaves that directory in place.
+    cred="$repo/.images/{{ template }}"
+    (umask 077 && mkdir -p "$cred" && printf 'username: %s\npassword: %s\n' "$PKR_VAR_username" "$PKR_VAR_password" > "$cred/password.yml")
+    chmod 0700 "$repo/.images" "$cred"
+    chmod 0600 "$cred/password.yml"
     # S12: vmtool reads config.yml in its working directory (the repo root) and
     # the store token itself. With server: set, push as <template>.qcow2, the
     # name the copy below gives, so a create resolves it in both modes.
     if [[ -x "$repo/vmtool" ]] && grep -Eq '^server:' "$repo/config.yml" 2>/dev/null; then
         log="$(mktemp)"
-        if (cd "$repo" && ./vmtool images push --name "{{ template }}.qcow2" "$img") 2>&1 | tee "$log"; then
+        if (cd "$repo" && ./vmtool images push --name "{{ template }}.qcow2" --creds ".images/{{ template }}" "$img") 2>&1 | tee "$log"; then
             rm -f "$log"
             echo "pushed {{ template }}.qcow2 to the store"
             exit 0
@@ -251,11 +259,12 @@ check:
     check_generate_image_dir
 
     # S12: with server: in config.yml, generate pushes the image to the store
-    # (vmtool images push --name <template>.qcow2) before it copies to image_dir;
-    # when the store does not answer it falls back to W6's copy and says so.
+    # (vmtool images push --name <template>.qcow2 --creds .images/<template>)
+    # before it copies to image_dir; when the store does not answer it falls
+    # back to W6's copy and says so. The image login is written before the push.
     # Neither path reads or passes a token (vmtool reads VMTOOL_SERVER_TOKEN itself).
     check_generate_store_push() {
-        local body push copy
+        local body push copy cred
         body="$(awk '/^generate / { on = 1; next } on && /^[^[:space:]]/ { on = 0 } on' "{{ justfile() }}")"
         [[ "$body" == *'^server:'*config.yml* || "$body" == *config.yml*'^server:'* ]] \
             || shape_failures+=("generate does not look for server: in config.yml")
@@ -263,6 +272,12 @@ check:
             || { shape_failures+=("generate does not run vmtool images push"); return; }
         [[ "$body" == *'--name'*'.qcow2'* ]] \
             || shape_failures+=("generate does not push under the name <template>.qcow2")
+        [[ "$body" == *'--creds'*'.images/'* ]] \
+            || shape_failures+=("generate does not push with --creds .images/<template>")
+        [[ "$body" == *'password.yml'* && "$body" == *'PKR_VAR_username'* && "$body" == *'PKR_VAR_password'* ]] \
+            || shape_failures+=("generate does not write .images/<template>/password.yml from the packer username and password")
+        [[ "$body" != *'--ssh-user'* && "$body" != *'--ssh-pass'* && "$body" != *'--ssh-keydir'* ]] \
+            || shape_failures+=("generate passes an --ssh-* flag to images push")
         [[ "$body" == *'no store in use'* ]] \
             || shape_failures+=("generate does not tell a store that did not answer from a failed push")
         [[ "$body" == *'falling back to image_dir'* ]] \
@@ -275,8 +290,11 @@ check:
             || shape_failures+=("generate handles the store token (vmtool reads it itself)")
         push="${body%%images push*}"
         copy="${body%%VMTOOL_IMAGE_DIR*}"
+        cred="${body%%password.yml*}"
         (( ${#push} < ${#copy} )) \
             || shape_failures+=("generate copies to image_dir before it tries the push")
+        (( ${#cred} < ${#push} )) \
+            || shape_failures+=("generate writes the image login after the push")
     }
     check_generate_store_push
 
