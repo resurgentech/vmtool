@@ -130,6 +130,7 @@ func pushFixture(t *testing.T, blob []byte) (dir string, s *cliStore, d *pushDae
 	}
 	d = newPushDaemon(t, blob)
 	d.install(t)
+	plantImageLogin(t, "proj")
 	return dir, s, d
 }
 

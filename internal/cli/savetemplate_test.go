@@ -25,6 +25,13 @@ func plantVMLogin(t *testing.T, host, vm string) {
 	}
 }
 
+func plantImageLogin(t *testing.T, name string) {
+	t.Helper()
+	if err := vmtool.WriteImageCred(name, vmtool.ImageCredential{Username: "bot", Password: savePass}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The fake thin host's save and VM state (tplHost is in templates_test.go).
 // shut off unless the VM is named running-vm.
 func (h tplHost) Info(name string) (*vmtool.VMInfo, error) {

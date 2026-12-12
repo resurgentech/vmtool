@@ -3235,3 +3235,14 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - Saving a template copies `.machines/<vm>.<host>.vmtool/` into `.images/<name>/` (the password and the key files, not the VM's marker) before the host is asked for the snapshot. `--creds` or any `--ssh-*` flag as well as that folder is refused, and no volume is made. `--creds` combined with an `--ssh-*` flag is a usage error, exit 2, before a directory is read.
 - When the VM folder is absent, the same supply as `images creds` is required. Nothing supplied and no terminal refuses before the snapshot. The new `.images/<name>/` has no marker. Save does not store the credential and does not upload a qcow. The CLI and a workstation server do this. A hypervisor daemon saves the disk only.
 - Commits: the commit that adds this entry.
+
+## 2026-12-11 — I4 commit ref
+
+- The entry above landed as its own commit.
+- Commits: 9de5d45288806fb0b2f2ad1debdfc7a60e9f4ea5
+
+## 2026-12-11 — I5 `templates export` sends the saved record
+
+- `templates export` refuses, before the host writes the volume, when `.images/<name>/` has no login. It does not take a new login and it does not prompt. A plain export leaves that folder as it is.
+- `--push` keeps today's byte rules and then stores the saved login with the image. The files stay in `.images/<name>/`. If the credential write fails after the bytes are accepted, the folder is marked pending, one notice is printed, and the command succeeds. The daemon's export handler is unchanged.
+- Commits: the commit that adds this entry.

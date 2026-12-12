@@ -122,6 +122,9 @@ func (s *Service) ExportTemplate(ctx context.Context, m Manager, in ExportTempla
 	if !ok {
 		return ExportedImage{}, invalid(op, fmt.Errorf("%s has no daemon with thin pools to export templates from", hostText(in.Host)))
 	}
+	if _, err := requireSavedImageCred(op, in.Name); err != nil {
+		return ExportedImage{}, err
+	}
 	in.OnProgress.emitEvent(ProgressEvent{Stage: "export", Status: "start",
 		Detail: fmt.Sprintf("exporting %s/%s onto the NVMe array of %s", in.Host, in.Name, in.Host)})
 	img, err := x.ExportTemplate(ctx, in.Name, in.Pool, in.Hash, func(e ExportEvent) {
@@ -399,6 +402,9 @@ func (s *Service) ExportTemplateToStore(ctx context.Context, m Manager, in Expor
 		return ExportedToStore{}, invalid(op, fmt.Errorf("%w; --push needs the store (server: in config.yml and VMTOOL_SERVER_TOKEN). Without one: vmtool templates export %s/%s, then vmtool images pull %s/%s and vmtool images push <file>",
 			ErrNoStore, in.Host, in.Name, in.Host, in.Name))
 	}
+	if _, err := requireSavedImageCred(op, in.Name); err != nil {
+		return ExportedToStore{}, err
+	}
 	cat := s.Store.CatalogFor(ctx)
 
 	// The store wants the digest before the bytes: have the host read the
@@ -441,5 +447,49 @@ func (s *Service) ExportTemplateToStore(ctx context.Context, m Manager, in Expor
 		return ExportedToStore{}, badGateway(op, fmt.Errorf("push %s to the store: %w; nothing was pushed", img.Name, err))
 	}
 	in.OnProgress.emit("push", "done", fmt.Sprintf("%s is in the store (%d bytes, sha256 %s)", pushed.Name, pushed.Size, pushed.SHA256), "")
+	if err := s.sealExportedCred(ctx, op, in.Name, pushed.SHA256); err != nil {
+		return ExportedToStore{}, err
+	}
 	return ExportedToStore{Image: img, Store: *pushed}, nil
+}
+
+// requireSavedImageCred reads the login templates save wrote. Export does not
+// prompt and does not invent one. A missing record refuses before the host
+// is asked to write the export volume.
+func requireSavedImageCred(op, name string) (vmtool.ImageCredential, error) {
+	c, err := vmtool.ReadImageCred(name)
+	if err == nil {
+		return c, nil
+	}
+	if errors.Is(err, vmtool.ErrNotFound) {
+		stripped := strings.TrimSuffix(name, ".qcow2")
+		return vmtool.ImageCredential{}, invalid(op, fmt.Errorf("template %q has no credential in .images/%s/", name, stripped))
+	}
+	return vmtool.ImageCredential{}, invalid(op, err)
+}
+
+// sealExportedCred stores the saved login after the bytes are accepted. The
+// files stay at .images/<name>/. A credential PUT that fails marks the folder
+// pending, prints one notice, and the export still succeeds.
+func (s *Service) sealExportedCred(ctx context.Context, op, name, sha string) error {
+	c, err := vmtool.ReadImageCred(name)
+	if err != nil {
+		return invalid(op, errors.New("saved image credential is missing"))
+	}
+	dir, err := vmtool.ImageCredDir(name)
+	if err != nil {
+		return invalid(op, fmt.Errorf("invalid image name %q", name))
+	}
+	sha = strings.ToLower(sha)
+	if putErr := s.putImageCredential(ctx, name, c); putErr == nil {
+		if werr := vmtool.WriteImageSource(dir, vmtool.ImageSource{State: vmtool.SourceStore, SHA256: sha}); werr != nil {
+			return wrap(op, werr)
+		}
+		return nil
+	}
+	if werr := vmtool.WriteImageSource(dir, vmtool.ImageSource{State: vmtool.SourcePending, SHA256: sha}); werr != nil {
+		return wrap(op, werr)
+	}
+	s.noter(nil)(s.imageCredLostLine(name))
+	return nil
 }

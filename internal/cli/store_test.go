@@ -118,6 +118,14 @@ func newCLIStore(t *testing.T) *cliStore {
 				s.serveImages(w, r, out)
 				return
 			}
+			if name, ok := strings.CutPrefix(r.URL.Path, "/v1/credentials/images/"); ok && r.Method == http.MethodPut {
+				if r.Header.Get("Authorization") != "Bearer "+storeTok {
+					out(401, map[string]string{"error": "unauthorized"})
+					return
+				}
+				out(200, map[string]any{"name": strings.TrimSuffix(name, ".qcow2"), "updated": time.Now()})
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/v1/inventory/") && strings.HasSuffix(r.URL.Path, "/notes") && r.Method == http.MethodPut {
 				if r.Header.Get("Authorization") != "Bearer "+storeTok {
 					out(401, map[string]string{"error": "unauthorized"})

@@ -50,6 +50,7 @@ func xferFixture(t *testing.T, blob []byte, extraCfg string) (dir string, calls 
 		"jetfire":    listMgr{},
 		"veritech01": xferCLIHost{tplHost: tplHost{mu: mu, calls: calls}, blob: blob},
 	})
+	plantImageLogin(t, "proj")
 	return dir, calls
 }
 
@@ -107,6 +108,12 @@ func TestTemplatesExportRefusals(t *testing.T) {
 	r = runGate(t, dir, keep, "templates", "export", "jetfire/proj")
 	if r.err == nil {
 		t.Error("local libvirt host exported")
+	}
+	// no saved login: refused before the host writes the export
+	*calls = nil
+	r = runGate(t, dir, keep, "templates", "export", "veritech01/other")
+	if r.err == nil || !strings.Contains(r.err.Error(), `template "other" has no credential in .images/other/`) || strings.Contains(strings.Join(*calls, "|"), "export ") {
+		t.Errorf("missing: %v calls %q", r.err, *calls)
 	}
 }
 

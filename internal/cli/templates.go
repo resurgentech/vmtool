@@ -532,7 +532,11 @@ against them, as for "vmtool images push". Needs a store (server: in config.yml 
 VMTOOL_SERVER_TOKEN, and the store must answer); without one --push is refused
 before <host> is contacted: use "vmtool images pull <host>/<name>" and
 "vmtool images push" instead. The store decides what happens when it already
-has an image of that name.`,
+has an image of that name. The login in .images/<name>/ is stored with it.
+
+The export requires the login already recorded for that name (.images/<name>/,
+from templates save or images creds). It does not ask for one. A missing
+record is refused before the host writes the volume.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			host, name, err := parseTemplateRef(args[0])

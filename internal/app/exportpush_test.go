@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/resurgentech/vmtool/internal/storeclient"
+	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
 
 // `templates export --push`: the workflow. The host is a fake (xferHost); the
@@ -27,7 +28,9 @@ type xpStore struct {
 	images   map[string][]byte
 	puts     int
 	whoamis  int
-	failBody string // when set, a failing PUT answers 500 with this body
+	failBody string // when set, a failing image PUT answers 500 with this body
+	credFail int    // when set, the credential PUT answers this status
+	credPuts int
 	headers  []http.Header
 	urls     []string
 }
@@ -52,6 +55,15 @@ func newXPStore(t *testing.T) *xpStore {
 		if r.URL.Path == "/v1/whoami" {
 			f.whoamis++
 			out(200, map[string]string{"name": "jared"})
+			return
+		}
+		if credName, ok := strings.CutPrefix(r.URL.Path, "/v1/credentials/images/"); ok && r.Method == http.MethodPut {
+			f.credPuts++
+			if f.credFail != 0 {
+				out(f.credFail, map[string]string{"error": "nope"})
+				return
+			}
+			out(200, map[string]any{"name": strings.TrimSuffix(credName, ".qcow2"), "updated": time.Now()})
 			return
 		}
 		name, ok := strings.CutPrefix(r.URL.Path, "/v1/images/")
@@ -105,6 +117,7 @@ func xpHost(blob []byte) *xferHost {
 }
 
 func TestExportTemplateToStoreStreamsTheBlobIntoTheStore(t *testing.T) {
+	savedExportLogin(t, "proj")
 	blob := []byte(strings.Repeat("PLACEHOLDER image bytes ", 1000))
 	st := newXPStore(t)
 	h := xpHost(blob)
@@ -137,12 +150,24 @@ func TestExportTemplateToStoreStreamsTheBlobIntoTheStore(t *testing.T) {
 	if !pushProg || !pushDone || stages[0] != "export/start" {
 		t.Errorf("events %v", stages)
 	}
+	if st.credPuts != 1 {
+		t.Errorf("credential PUTs %d", st.credPuts)
+	}
+	dir, err := vmtool.ImageCredDir("proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, ok, err := vmtool.ReadImageSource(dir)
+	if err != nil || !ok || src.State != vmtool.SourceStore || src.SHA256 != sumHex(blob) {
+		t.Errorf("marker %+v ok %v err %v", src, ok, err)
+	}
 }
 
 // The store, not this machine, decides: a digest mismatch (corrupt bytes
 // under the daemon's true digest, or a wrong header over true bytes) is an
 // error and nothing is claimed pushed.
 func TestExportTemplateToStoreStoreRejectsADigestMismatch(t *testing.T) {
+	savedExportLogin(t, "proj")
 	blob := []byte(strings.Repeat("PLACEHOLDER image bytes ", 100))
 	corrupt := append([]byte{blob[0] ^ 0xff}, blob[1:]...)
 	for name, h := range map[string]*xferHost{
@@ -182,6 +207,7 @@ func TestExportTemplateToStoreStoreRejectsADigestMismatch(t *testing.T) {
 // The export's done event and the blob's headers must agree: a blob that is
 // not the image the export reported is not pushed.
 func TestExportTemplateToStoreRefusesABlobThatIsNotTheExportedImage(t *testing.T) {
+	savedExportLogin(t, "proj")
 	blob := []byte("PLACEHOLDER image bytes")
 	st := newXPStore(t)
 	h := xpHost(blob)
@@ -218,6 +244,7 @@ func TestExportTemplateToStoreNeedsAStore(t *testing.T) {
 }
 
 func TestExportTemplateToStoreDaemonFailuresPushNothing(t *testing.T) {
+	savedExportLogin(t, "proj")
 	blob := []byte("PLACEHOLDER image bytes")
 	ctx := context.Background()
 	in := ExportTemplateInput{Host: "hv1", Name: "proj"}
@@ -255,6 +282,7 @@ func TestExportTemplateToStoreDaemonFailuresPushNothing(t *testing.T) {
 // The store token goes to the store only; a hostile store that echoes it in an
 // error body does not get it into the error, the progress or the notes.
 func TestExportTemplateToStoreNeverShowsTheToken(t *testing.T) {
+	savedExportLogin(t, "proj")
 	blob := []byte("PLACEHOLDER image bytes")
 	st := newXPStore(t)
 	st.failBody = "boom"
@@ -277,6 +305,7 @@ func TestExportTemplateToStoreNeverShowsTheToken(t *testing.T) {
 // --push has the host hash the export first (hash=true): the store wants the
 // digest before the bytes. A plain export does not ask.
 func TestExportTemplateToStoreAsksTheHostToHash(t *testing.T) {
+	savedExportLogin(t, "proj")
 	blob := []byte(strings.Repeat("PLACEHOLDER image bytes ", 1000))
 	st := newXPStore(t)
 	h := xpHost(blob)
@@ -292,5 +321,42 @@ func TestExportTemplateToStoreAsksTheHostToHash(t *testing.T) {
 	}
 	if len(h2.hashes) != 1 || h2.hashes[0] {
 		t.Errorf("a plain export asked with hash=%v, want false", h2.hashes)
+	}
+}
+
+func TestExportTemplateToStoreRefusesAMissingLogin(t *testing.T) {
+	t.Chdir(t.TempDir())
+	st := newXPStore(t)
+	h := xpHost([]byte("PLACEHOLDER image bytes"))
+	_, err := st.svc(t, nil).ExportTemplateToStore(context.Background(), h, ExportTemplateInput{Host: "hv1", Name: "proj"})
+	if err == nil || !strings.Contains(err.Error(), `template "proj" has no credential in .images/proj/`) || len(h.exports) != 0 || st.puts != 0 {
+		t.Fatalf("missing: %v exports %v puts %d", err, h.exports, st.puts)
+	}
+}
+
+func TestExportTemplateToStoreKeepsAFailedCredentialPut(t *testing.T) {
+	savedExportLogin(t, "proj")
+	blob := []byte("PLACEHOLDER image bytes")
+	st := newXPStore(t)
+	st.credFail = http.StatusServiceUnavailable
+	var notes []string
+	res, err := st.svc(t, &notes).ExportTemplateToStore(context.Background(), xpHost(blob), ExportTemplateInput{Host: "hv1", Name: "proj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(st.get("proj")) != string(blob) || res.Store.SHA256 != sumHex(blob) || st.credPuts != 1 {
+		t.Fatalf("push %+v creds %d", res.Store, st.credPuts)
+	}
+	dir, err := vmtool.ImageCredDir("proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, ok, err := vmtool.ReadImageSource(dir)
+	if err != nil || !ok || src.State != vmtool.SourcePending || src.SHA256 != sumHex(blob) {
+		t.Fatalf("marker %+v ok %v err %v", src, ok, err)
+	}
+	notice := strings.Join(notes, "\n")
+	if !strings.Contains(notice, "could not be reached") || !strings.Contains(notice, ".images/proj/") || strings.Contains(notice, "PLACEHOLDER-not-a-secret-7") {
+		t.Fatalf("notice %q", notice)
 	}
 }

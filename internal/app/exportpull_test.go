@@ -103,7 +103,16 @@ func sumHex(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
+func savedExportLogin(t *testing.T, name string) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := vmtool.WriteImageCred(name, vmtool.ImageCredential{Username: "bot", Password: "PLACEHOLDER-not-a-secret-7"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestExportTemplateMapsEventsToProgress(t *testing.T) {
+	savedExportLogin(t, "proj")
 	h := &xferHost{
 		events:   []ExportEvent{{Stage: "export", Received: 0, Total: 100}, {Stage: "export", Received: 50, Total: 100}, {Stage: "hash", Received: 60, Total: 60}},
 		exported: ExportedImage{Name: "proj", SHA256: strings.Repeat("a", 64), Size: 60, Path: "/var/lib/vmtool/images/proj"},
@@ -151,6 +160,7 @@ func TestExportTemplateRefusals(t *testing.T) {
 		t.Errorf("no exporter: %v", err)
 	}
 	// the host's refusal is the error, with its kind
+	savedExportLogin(t, "proj")
 	h = &xferHost{exportErr: &Error{Kind: KindConflict, Err: errors.New("image proj already exists")}}
 	var evs []ProgressEvent
 	_, err = (&Service{}).ExportTemplate(ctx, h, ExportTemplateInput{Host: "hv1", Name: "proj", OnProgress: func(e ProgressEvent) { evs = append(evs, e) }})
@@ -159,6 +169,16 @@ func TestExportTemplateRefusals(t *testing.T) {
 	}
 	if n := len(evs); n == 0 || evs[n-1].Status != "error" {
 		t.Errorf("no error event: %+v", evs)
+	}
+}
+
+func TestExportTemplateRefusesAMissingLogin(t *testing.T) {
+	t.Chdir(t.TempDir())
+	h := &xferHost{}
+	_, err := (&Service{}).ExportTemplate(context.Background(), h, ExportTemplateInput{Host: "hv1", Name: "proj"})
+	var ae *Error
+	if !AsError(err, &ae) || ae.Kind != KindInvalid || !strings.Contains(err.Error(), `template "proj" has no credential in .images/proj/`) || len(h.exports) != 0 {
+		t.Fatalf("missing: %v exports %v", err, h.exports)
 	}
 }
 
