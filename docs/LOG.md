@@ -3203,3 +3203,13 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
   `TestNvmeStripeExpressionsEvaluate` evaluates both facts for one drive and for two. The new assertions failed
   before the playbook change and pass after. `just check` and `VMTOOL_TEST_ANSIBLE_SYNTAX=1
   scripts/test-capped.sh ./scripts/` passed. Not pushed.
+
+## 2026-12-11 — I1 Sealed image credential on the store
+
+- Store API `1.6.0`. `GET`, `PUT`, and `DELETE /v1/credentials/images/{name}` sit beside the VM credential routes. The name strips one trailing `.qcow2` before lookup or seal. `PUT` requires a non-empty username and password, refuses a half key pair with nothing written, returns a ref that does not echo the password or the key, and is 404 when neither spelling of the image is stored. `GET` returns the opened record. `DELETE` is 204. Migration 10 appends `image_credentials` (sealed username, password, and keys; plaintext `updated`). Deleting an image drops that row in the same transaction only when neither spelling remains. The byte route `PUT /v1/images/{name}` is unchanged. `spec/openapi/vmtool.yaml` was not edited.
+- Commits: the commit that adds this entry.
+
+## 2026-12-11 — I2 `.images/<name>/` on disk
+
+- An image login lives at `.images/<name>/` under the process working directory, after one trailing `.qcow2` is stripped. `password.yml` holds the username and password; `id_ed25519` and `id_ed25519.pub` are both present or both absent. The directory is `0700`, the files `0600`. `.vmtool-source` is `store <sha256>` or `pending <sha256>` (64 lowercase hex). No marker is a local record. A libvirt UUID is not accepted. `.gitignore` lists `.images/`. `image_dir` is not used. `credcache.go` was not changed; the image marker uses the existing `store` and `pending` words.
+- Commits: the commit that adds this entry.

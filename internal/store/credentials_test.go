@@ -289,8 +289,8 @@ func TestCredentialRoutesNeedBearer(t *testing.T) {
 		}
 		n++
 	}
-	if n != 7 {
-		t.Errorf("checked %d credential operations, want 7", n)
+	if n != 10 {
+		t.Errorf("checked %d credential operations, want 10", n)
 	}
 }
 

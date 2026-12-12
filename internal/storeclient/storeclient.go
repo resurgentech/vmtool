@@ -30,7 +30,7 @@ import (
 var (
 	// ErrUnauthorized is the store refusing the token (401).
 	ErrUnauthorized = errors.New("store refused the token")
-	// ErrNotFound is a 404: no such image, VM record or machine.
+	// ErrNotFound is a 404: no such image, image credential, VM record or machine.
 	ErrNotFound = errors.New("not found in the store")
 	// ErrStale wraps ErrNotFound: a VM record exists, for another UUID (the VM
 	// was recreated). Its credentials must not be used.
@@ -47,25 +47,28 @@ var (
 
 // Types of the store API, so callers need not import internal/storeapi.
 type (
-	Image             = storeapi.Image
-	Ticket            = storeapi.Ticket
-	VMCredential      = storeapi.VMCredential
-	VMCredentialInput = storeapi.VMCredentialInput
-	VMCredentialRef   = storeapi.VMCredentialRef
-	MachineCredential = storeapi.MachineCredential
-	MachineInput      = storeapi.MachineCredentialInput
-	MachineInputKind  = storeapi.MachineCredentialInputKind
-	MachineRef        = storeapi.MachineRef
-	MachineSummary    = storeapi.MachineSummary
-	HostReport        = storeapi.HostReport
-	ReportVM          = storeapi.ReportVM
-	ReportResult      = storeapi.ReportResult
-	Inventory         = storeapi.Inventory
-	InventoryVM       = storeapi.InventoryVM
-	Delisted          = storeapi.Delisted
-	VMOrigin          = storeapi.VMOrigin
-	VMNotes           = storeapi.VMNotes
-	VMNotesInput      = storeapi.VMNotesInput
+	Image                = storeapi.Image
+	Ticket               = storeapi.Ticket
+	VMCredential         = storeapi.VMCredential
+	VMCredentialInput    = storeapi.VMCredentialInput
+	VMCredentialRef      = storeapi.VMCredentialRef
+	ImageCredential      = storeapi.ImageCredential
+	ImageCredentialInput = storeapi.ImageCredentialInput
+	ImageCredentialRef   = storeapi.ImageCredentialRef
+	MachineCredential    = storeapi.MachineCredential
+	MachineInput         = storeapi.MachineCredentialInput
+	MachineInputKind     = storeapi.MachineCredentialInputKind
+	MachineRef           = storeapi.MachineRef
+	MachineSummary       = storeapi.MachineSummary
+	HostReport           = storeapi.HostReport
+	ReportVM             = storeapi.ReportVM
+	ReportResult         = storeapi.ReportResult
+	Inventory            = storeapi.Inventory
+	InventoryVM          = storeapi.InventoryVM
+	Delisted             = storeapi.Delisted
+	VMOrigin             = storeapi.VMOrigin
+	VMNotes              = storeapi.VMNotes
+	VMNotesInput         = storeapi.VMNotesInput
 )
 
 // Option configures a Client.
@@ -221,6 +224,44 @@ func (c *Client) DeleteVMCredential(ctx context.Context, host, name string) erro
 	}
 	if r.StatusCode() != http.StatusNoContent {
 		return statusErr("delete VM credential", r.StatusCode())
+	}
+	return nil
+}
+
+// GetImageCredential is the sealed login stored for an image name. The store
+// strips one trailing .qcow2, so either spelling names the same record.
+func (c *Client) GetImageCredential(ctx context.Context, name string) (*ImageCredential, error) {
+	r, err := c.api.GetImageCredentialWithResponse(ctx, name)
+	if err != nil {
+		return nil, transportErr("get image credential", err)
+	}
+	if r.StatusCode() != http.StatusOK || r.JSON200 == nil {
+		return nil, statusErr("get image credential", r.StatusCode())
+	}
+	return r.JSON200, nil
+}
+
+// PutImageCredential stores an image's login, replacing any record for the
+// stripped name. The response does not carry the password or either key.
+func (c *Client) PutImageCredential(ctx context.Context, name string, in ImageCredentialInput) (*ImageCredentialRef, error) {
+	r, err := c.api.PutImageCredentialWithResponse(ctx, name, in)
+	if err != nil {
+		return nil, transportErr("put image credential", err)
+	}
+	if r.StatusCode() != http.StatusOK || r.JSON200 == nil {
+		return nil, statusErr("put image credential", r.StatusCode())
+	}
+	return r.JSON200, nil
+}
+
+// DeleteImageCredential removes the login stored for an image name.
+func (c *Client) DeleteImageCredential(ctx context.Context, name string) error {
+	r, err := c.api.DeleteImageCredentialWithResponse(ctx, name)
+	if err != nil {
+		return transportErr("delete image credential", err)
+	}
+	if r.StatusCode() != http.StatusNoContent {
+		return statusErr("delete image credential", r.StatusCode())
 	}
 	return nil
 }

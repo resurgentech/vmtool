@@ -342,6 +342,8 @@ func (h *handlers) DeleteImage(ctx context.Context, req storeapi.DeleteImageRequ
 		im.fail("get image", err)
 		return storeapi.DeleteImage500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
 	}
+	// The credential row goes in this same database transaction, and only when
+	// neither spelling of the name remains in images.
 	if err := im.db.DeleteImage(ctx, req.Name); err != nil && !errors.Is(err, db.ErrNotFound) {
 		im.fail("delete image", err)
 		return storeapi.DeleteImage500JSONResponse{InternalErrorJSONResponse: internalErr}, nil

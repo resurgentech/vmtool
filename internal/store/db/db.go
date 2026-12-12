@@ -3,12 +3,13 @@
 // (modernc.org/sqlite), so the store builds with CGO_ENABLED=0, and it
 // imports neither pkg/vmtool nor internal/config.
 //
-// Credential columns (vm_credentials.username/password/private_key/
-// public_key and machines.credentials) are sealed with AES-256-GCM under a
-// 32-byte key. Each write uses a fresh random 12-byte nonce, stored in front
-// of the ciphertext (nonce||ct). The GCM additional data names the table,
-// column and row key, so a ciphertext copied into another row or column fails
-// to open. Host, name, uuid, kind, address and updated stay plain.
+// Credential columns (vm_credentials and image_credentials username/password/
+// private_key/public_key, and machines.credentials) are sealed with
+// AES-256-GCM under a 32-byte key. Each write uses a fresh random 12-byte
+// nonce, stored in front of the ciphertext (nonce||ct). The GCM additional
+// data names the table, column and row key, so a ciphertext copied into
+// another row, column or table fails to open. Host, name, uuid, kind, address
+// and updated stay plain.
 //
 // Journal mode is SQLite's default rollback journal (DELETE), not WAL: the
 // only side file is a transient "-journal", which SQLite creates with the
@@ -216,6 +217,18 @@ var migrations = []string{
 		created      TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX templates_host ON templates(host);`,
+	// 10: the sealed login of an image the store holds, keyed by the name with
+	// one trailing .qcow2 stripped. Not a vm_credentials row: that table is one
+	// live VM. Username, password, private key and public key are sealed;
+	// updated stays plain. A password-only record seals empty key plaintexts.
+	`CREATE TABLE image_credentials (
+		name        TEXT PRIMARY KEY,
+		username    BLOB NOT NULL,
+		password    BLOB NOT NULL,
+		private_key BLOB NOT NULL,
+		public_key  BLOB NOT NULL,
+		updated     TEXT NOT NULL
+	);`,
 }
 
 // DB is an open store database. It is safe for concurrent use.
@@ -239,6 +252,17 @@ type VMCredential struct {
 	Host       string
 	Name       string
 	UUID       string
+	Username   string
+	Password   string
+	PrivateKey string
+	PublicKey  string
+	Updated    time.Time
+}
+
+// ImageCredential is the sealed login of an image the store holds, keyed by
+// Name with one trailing .qcow2 stripped. It is not a vm_credentials row.
+type ImageCredential struct {
+	Name       string
 	Username   string
 	Password   string
 	PrivateKey string
@@ -528,6 +552,16 @@ func aadVM(col, host, name string) string {
 	return "vm_credentials|" + col + "|" + strconv.Quote(host) + "|" + strconv.Quote(name)
 }
 
+// imageCredentialName strips one trailing .qcow2. ubuntu2404 and
+// ubuntu2404.qcow2 are one image_credentials row.
+func imageCredentialName(name string) string {
+	return strings.TrimSuffix(name, ".qcow2")
+}
+
+func aadImage(col, name string) string {
+	return "image_credentials|" + col + "|" + strconv.Quote(name)
+}
+
 func aadMachine(name string) string {
 	return "machines|credentials|" + strconv.Quote(name)
 }
@@ -594,9 +628,43 @@ func (d *DB) ListImages(ctx context.Context) ([]Image, error) {
 	return out, rows.Err()
 }
 
-// DeleteImage removes the image named name, or returns ErrNotFound.
+// DeleteImage removes the image named name, or returns ErrNotFound. In the
+// same transaction it removes the image_credentials row for the stripped
+// name, and only when neither that name nor that name plus .qcow2 remains
+// in images. A credential row that is not there is not an error.
 func (d *DB) DeleteImage(ctx context.Context, name string) error {
-	return affected(d.sql.ExecContext(ctx, `DELETE FROM images WHERE name=?`, name))
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM images WHERE name=?`, name)
+	if err != nil {
+		return fmt.Errorf("delete image: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete image: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	stripped := imageCredentialName(name)
+	var left int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM images WHERE name=? OR name=?`,
+		stripped, stripped+".qcow2").Scan(&left); err != nil {
+		return fmt.Errorf("delete image: %w", err)
+	}
+	if left == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM image_credentials WHERE name=?`, stripped); err != nil {
+			return fmt.Errorf("delete image: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delete image: %w", err)
+	}
+	return nil
 }
 
 // PutVMCredential inserts or replaces the record for (c.Host, c.Name).
@@ -730,4 +798,84 @@ func (d *DB) ListMachines(ctx context.Context) ([]MachineSummary, error) {
 // DeleteMachine removes the machine named name, or returns ErrNotFound.
 func (d *DB) DeleteMachine(ctx context.Context, name string) error {
 	return affected(d.sql.ExecContext(ctx, `DELETE FROM machines WHERE name=?`, name))
+}
+
+// PutImageCredential inserts or replaces the record for the stripped name.
+// The name may be either spelling. ErrNotFound means the store has no image
+// under the stripped name and none under the stripped name plus .qcow2.
+// Empty key plaintexts are sealed, so a password-only record keeps the key
+// columns NOT NULL. Each value gets its own nonce.
+func (d *DB) PutImageCredential(ctx context.Context, c ImageCredential) error {
+	name := imageCredentialName(c.Name)
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM images WHERE name=? OR name=?`,
+		name, name+".qcow2").Scan(&n); err != nil {
+		return fmt.Errorf("put image credential: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	cols := []struct{ col, val string }{
+		{"username", c.Username}, {"password", c.Password},
+		{"private_key", c.PrivateKey}, {"public_key", c.PublicKey},
+	}
+	sealed := make([][]byte, len(cols))
+	for i, x := range cols {
+		s, err := d.seal([]byte(x.val), aadImage(x.col, name))
+		if err != nil {
+			return fmt.Errorf("put image credential: seal %s: %w", x.col, err)
+		}
+		sealed[i] = s
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO image_credentials(name, username, password, private_key, public_key, updated)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(name) DO UPDATE SET username=excluded.username, password=excluded.password,
+		   private_key=excluded.private_key, public_key=excluded.public_key, updated=excluded.updated`,
+		name, sealed[0], sealed[1], sealed[2], sealed[3], d.stamp()); err != nil {
+		return fmt.Errorf("put image credential: %w", err)
+	}
+	return tx.Commit()
+}
+
+// GetImageCredential returns the record for the stripped name, or ErrNotFound.
+func (d *DB) GetImageCredential(ctx context.Context, name string) (ImageCredential, error) {
+	name = imageCredentialName(name)
+	c := ImageCredential{Name: name}
+	var user, pass, priv, pub []byte
+	var upd string
+	err := d.sql.QueryRowContext(ctx,
+		`SELECT username, password, private_key, public_key, updated FROM image_credentials WHERE name=?`,
+		name).Scan(&user, &pass, &priv, &pub, &upd)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ImageCredential{}, ErrNotFound
+	}
+	if err != nil {
+		return ImageCredential{}, fmt.Errorf("get image credential: %w", err)
+	}
+	for _, x := range []struct {
+		col string
+		in  []byte
+		out *string
+	}{{"username", user, &c.Username}, {"password", pass, &c.Password}, {"private_key", priv, &c.PrivateKey}, {"public_key", pub, &c.PublicKey}} {
+		pt, err := d.open(x.in, aadImage(x.col, name))
+		if err != nil {
+			return ImageCredential{}, fmt.Errorf("get image credential: decrypt %s: %w", x.col, errDecrypt)
+		}
+		*x.out = string(pt)
+	}
+	c.Updated = parseTime(upd)
+	return c, nil
+}
+
+// DeleteImageCredential removes the record for the stripped name, or returns ErrNotFound.
+func (d *DB) DeleteImageCredential(ctx context.Context, name string) error {
+	name = imageCredentialName(name)
+	return affected(d.sql.ExecContext(ctx, `DELETE FROM image_credentials WHERE name=?`, name))
 }

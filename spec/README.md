@@ -331,6 +331,7 @@ change: the schema stays 9.
 | Probe | `getVersion` and `getKeyRequestDiscovery` (public); `whoami` (the caller's name; the client's mode check); `getPersonalKeys` (user callers) |
 | Images | `listImages`, `getImage`, `putImage`, `deleteImage`, `getImageBlob`, `createImageTicket` |
 | VM credentials, keyed by (host, name) and the domain UUID | `getVMCredential`, `putVMCredential`, `deleteVMCredential` |
+| Image credentials, keyed by the image name with one trailing `.qcow2` stripped (1.6.0) | `getImageCredential`, `putImageCredential`, `deleteImageCredential` |
 | Metal records, keyed by name | `listMachineCredentials`, `getMachineCredential`, `putMachineCredential`, `deleteMachineCredential` |
 | Inventory, keyed by (host, libvirt UUID) | `putHostInventory` (host token for that host only; a user token or another host's token is 403), `getInventory` (`?host=`, `?gone=true`), `delistVM`, `deleteInventoryRow` (user tokens only) |
 | Network registry, keyed by name | `createNetwork`, `listNetworks`, `getNetwork`, `deleteNetwork`, `putNetworkMember`, `deleteNetworkMember` (user tokens only); `getHostNetworks` (a host token for that host only; a user token may name any host) |
@@ -375,9 +376,18 @@ appears) or on touch; a change made outside vmtool waits for one of those.
 
 **Credentials.** The `GET` of a VM record carries the domain UUID the caller
 holds. A record for another UUID is 404 with `"stale": true` and no credential
-field, so a record for a recreated VM is never used. That `GET` and the machine
-`GET` are the only responses that carry a secret; a `PUT` does not echo one.
-`vmtool delete` and `create`'s replace call the `DELETE`.
+field, so a record for a recreated VM is never used. An image credential
+(1.6.0) is keyed by the image name with one trailing `.qcow2` stripped, so
+`ubuntu2404` and `ubuntu2404.qcow2` are one record. Its `PUT` requires
+`username` and `password`, both non-empty, and stores a private key only
+together with its public key; a half pair is 400 and nothing is written.
+Both keys omitted, or both empty, is a password-only record. That `PUT`
+answers 404 when the store has neither spelling of the image, and it does
+not echo the password or either key. `GET` returns the opened record. The VM
+`GET`, the image `GET` and the machine `GET` are the responses that carry a
+secret; a `PUT` does not echo one. `vmtool delete` and `create`'s replace
+call the VM `DELETE`. Deleting an image removes that credential row only when
+neither spelling of the image remains.
 
 ### The client's two modes
 

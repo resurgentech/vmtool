@@ -142,6 +142,32 @@ type Image struct {
 	Updated time.Time `json:"updated"`
 }
 
+// ImageCredential defines model for ImageCredential.
+type ImageCredential struct {
+	// Name The name with one trailing .qcow2 stripped.
+	Name       string    `json:"name"`
+	Password   string    `json:"password"`
+	PrivateKey string    `json:"private_key"`
+	PublicKey  string    `json:"public_key"`
+	Updated    time.Time `json:"updated"`
+	Username   string    `json:"username"`
+}
+
+// ImageCredentialInput defines model for ImageCredentialInput.
+type ImageCredentialInput struct {
+	Password   string  `json:"password"`
+	PrivateKey *string `json:"private_key,omitempty"`
+	PublicKey  *string `json:"public_key,omitempty"`
+	Username   string  `json:"username"`
+}
+
+// ImageCredentialRef defines model for ImageCredentialRef.
+type ImageCredentialRef struct {
+	// Name The name with one trailing .qcow2 stripped.
+	Name    string    `json:"name"`
+	Updated time.Time `json:"updated"`
+}
+
 // ImageList defines model for ImageList.
 type ImageList struct {
 	Images []Image `json:"images"`
@@ -623,6 +649,9 @@ type DeleteInventoryRowParams struct {
 	Uuid string `form:"uuid" json:"uuid"`
 }
 
+// PutImageCredentialJSONRequestBody defines body for PutImageCredential for application/json ContentType.
+type PutImageCredentialJSONRequestBody = ImageCredentialInput
+
 // PutMachineCredentialJSONRequestBody defines body for PutMachineCredential for application/json ContentType.
 type PutMachineCredentialJSONRequestBody = MachineCredentialInput
 
@@ -717,6 +746,17 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+	// DeleteImageCredential request
+	DeleteImageCredential(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetImageCredential request
+	GetImageCredential(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutImageCredentialWithBody request with any body
+	PutImageCredentialWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PutImageCredential(ctx context.Context, name Name, body PutImageCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListMachineCredentials request
 	ListMachineCredentials(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -832,6 +872,54 @@ type ClientInterface interface {
 
 	// GetVersion request
 	GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+func (c *Client) DeleteImageCredential(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteImageCredentialRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetImageCredential(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetImageCredentialRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutImageCredentialWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutImageCredentialRequestWithBody(c.Server, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PutImageCredential(ctx context.Context, name Name, body PutImageCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutImageCredentialRequest(c.Server, name, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 func (c *Client) ListMachineCredentials(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1324,6 +1412,121 @@ func (c *Client) GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) 
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewDeleteImageCredentialRequest generates requests for DeleteImageCredential
+func NewDeleteImageCredentialRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "name", runtime.ParamLocationPath, name)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/credentials/images/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetImageCredentialRequest generates requests for GetImageCredential
+func NewGetImageCredentialRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "name", runtime.ParamLocationPath, name)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/credentials/images/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutImageCredentialRequest calls the generic PutImageCredential builder with application/json body
+func NewPutImageCredentialRequest(server string, name Name, body PutImageCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutImageCredentialRequestWithBody(server, name, "application/json", bodyReader)
+}
+
+// NewPutImageCredentialRequestWithBody generates requests for PutImageCredential with any type of body
+func NewPutImageCredentialRequestWithBody(server string, name Name, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "name", runtime.ParamLocationPath, name)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/credentials/images/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
 }
 
 // NewListMachineCredentialsRequest generates requests for ListMachineCredentials
@@ -2730,6 +2933,17 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+	// DeleteImageCredentialWithResponse request
+	DeleteImageCredentialWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteImageCredentialResponse, error)
+
+	// GetImageCredentialWithResponse request
+	GetImageCredentialWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*GetImageCredentialResponse, error)
+
+	// PutImageCredentialWithBodyWithResponse request with any body
+	PutImageCredentialWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutImageCredentialResponse, error)
+
+	PutImageCredentialWithResponse(ctx context.Context, name Name, body PutImageCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*PutImageCredentialResponse, error)
+
 	// ListMachineCredentialsWithResponse request
 	ListMachineCredentialsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMachineCredentialsResponse, error)
 
@@ -2845,6 +3059,84 @@ type ClientWithResponsesInterface interface {
 
 	// GetVersionWithResponse request
 	GetVersionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetVersionResponse, error)
+}
+
+type DeleteImageCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON500      *InternalError
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteImageCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteImageCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetImageCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ImageCredential
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *Error
+	JSON500      *InternalError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetImageCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetImageCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type PutImageCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ImageCredentialRef
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *Error
+	JSON413      *TooLarge
+	JSON500      *InternalError
+}
+
+// Status returns HTTPResponse.Status
+func (r PutImageCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutImageCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
 }
 
 type ListMachineCredentialsResponse struct {
@@ -3713,6 +4005,41 @@ func (r GetVersionResponse) StatusCode() int {
 	return 0
 }
 
+// DeleteImageCredentialWithResponse request returning *DeleteImageCredentialResponse
+func (c *ClientWithResponses) DeleteImageCredentialWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteImageCredentialResponse, error) {
+	rsp, err := c.DeleteImageCredential(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteImageCredentialResponse(rsp)
+}
+
+// GetImageCredentialWithResponse request returning *GetImageCredentialResponse
+func (c *ClientWithResponses) GetImageCredentialWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*GetImageCredentialResponse, error) {
+	rsp, err := c.GetImageCredential(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetImageCredentialResponse(rsp)
+}
+
+// PutImageCredentialWithBodyWithResponse request with arbitrary body returning *PutImageCredentialResponse
+func (c *ClientWithResponses) PutImageCredentialWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutImageCredentialResponse, error) {
+	rsp, err := c.PutImageCredentialWithBody(ctx, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutImageCredentialResponse(rsp)
+}
+
+func (c *ClientWithResponses) PutImageCredentialWithResponse(ctx context.Context, name Name, body PutImageCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*PutImageCredentialResponse, error) {
+	rsp, err := c.PutImageCredential(ctx, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutImageCredentialResponse(rsp)
+}
+
 // ListMachineCredentialsWithResponse request returning *ListMachineCredentialsResponse
 func (c *ClientWithResponses) ListMachineCredentialsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMachineCredentialsResponse, error) {
 	rsp, err := c.ListMachineCredentials(ctx, reqEditors...)
@@ -4073,6 +4400,168 @@ func (c *ClientWithResponses) GetVersionWithResponse(ctx context.Context, reqEdi
 		return nil, err
 	}
 	return ParseGetVersionResponse(rsp)
+}
+
+// ParseDeleteImageCredentialResponse parses an HTTP response from a DeleteImageCredentialWithResponse call
+func ParseDeleteImageCredentialResponse(rsp *http.Response) (*DeleteImageCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteImageCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetImageCredentialResponse parses an HTTP response from a GetImageCredentialWithResponse call
+func ParseGetImageCredentialResponse(rsp *http.Response) (*GetImageCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetImageCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ImageCredential
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutImageCredentialResponse parses an HTTP response from a PutImageCredentialWithResponse call
+func ParsePutImageCredentialResponse(rsp *http.Response) (*PutImageCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutImageCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ImageCredentialRef
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest TooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseListMachineCredentialsResponse parses an HTTP response from a ListMachineCredentialsWithResponse call
@@ -5787,6 +6276,15 @@ func ParseGetVersionResponse(rsp *http.Response) (*GetVersionResponse, error) {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// Delete an image's login (either spelling of the name)
+	// (DELETE /v1/credentials/images/{name})
+	DeleteImageCredential(w http.ResponseWriter, r *http.Request, name Name)
+	// An image's sealed login, if the store holds one
+	// (GET /v1/credentials/images/{name})
+	GetImageCredential(w http.ResponseWriter, r *http.Request, name Name)
+	// Store an image's login, replacing any record for the stripped name
+	// (PUT /v1/credentials/images/{name})
+	PutImageCredential(w http.ResponseWriter, r *http.Request, name Name)
 	// List metal and alien machines (names and kinds only)
 	// (GET /v1/credentials/machines)
 	ListMachineCredentials(w http.ResponseWriter, r *http.Request)
@@ -5899,6 +6397,99 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// DeleteImageCredential operation middleware
+func (siw *ServerInterfaceWrapper) DeleteImageCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteImageCredential(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetImageCredential operation middleware
+func (siw *ServerInterfaceWrapper) GetImageCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetImageCredential(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutImageCredential operation middleware
+func (siw *ServerInterfaceWrapper) PutImageCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutImageCredential(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListMachineCredentials operation middleware
 func (siw *ServerInterfaceWrapper) ListMachineCredentials(w http.ResponseWriter, r *http.Request) {
@@ -7168,6 +7759,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc("DELETE "+options.BaseURL+"/v1/credentials/images/{name}", wrapper.DeleteImageCredential)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/credentials/images/{name}", wrapper.GetImageCredential)
+	m.HandleFunc("PUT "+options.BaseURL+"/v1/credentials/images/{name}", wrapper.PutImageCredential)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/credentials/machines", wrapper.ListMachineCredentials)
 	m.HandleFunc("DELETE "+options.BaseURL+"/v1/credentials/machines/{name}", wrapper.DeleteMachineCredential)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/credentials/machines/{name}", wrapper.GetMachineCredential)
@@ -7217,6 +7811,174 @@ type NotFoundJSONResponse Error
 type TooLargeJSONResponse Error
 
 type UnauthorizedJSONResponse Error
+
+type DeleteImageCredentialRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type DeleteImageCredentialResponseObject interface {
+	VisitDeleteImageCredentialResponse(w http.ResponseWriter) error
+}
+
+type DeleteImageCredential204Response struct {
+}
+
+func (response DeleteImageCredential204Response) VisitDeleteImageCredentialResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteImageCredential400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteImageCredential400JSONResponse) VisitDeleteImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteImageCredential401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteImageCredential401JSONResponse) VisitDeleteImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteImageCredential404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteImageCredential404JSONResponse) VisitDeleteImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteImageCredential500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response DeleteImageCredential500JSONResponse) VisitDeleteImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetImageCredentialRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type GetImageCredentialResponseObject interface {
+	VisitGetImageCredentialResponse(w http.ResponseWriter) error
+}
+
+type GetImageCredential200JSONResponse ImageCredential
+
+func (response GetImageCredential200JSONResponse) VisitGetImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetImageCredential400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetImageCredential400JSONResponse) VisitGetImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetImageCredential401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetImageCredential401JSONResponse) VisitGetImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetImageCredential404JSONResponse Error
+
+func (response GetImageCredential404JSONResponse) VisitGetImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetImageCredential500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response GetImageCredential500JSONResponse) VisitGetImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutImageCredentialRequestObject struct {
+	Name Name `json:"name"`
+	Body *PutImageCredentialJSONRequestBody
+}
+
+type PutImageCredentialResponseObject interface {
+	VisitPutImageCredentialResponse(w http.ResponseWriter) error
+}
+
+type PutImageCredential200JSONResponse ImageCredentialRef
+
+func (response PutImageCredential200JSONResponse) VisitPutImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutImageCredential400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response PutImageCredential400JSONResponse) VisitPutImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutImageCredential401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PutImageCredential401JSONResponse) VisitPutImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutImageCredential404JSONResponse Error
+
+func (response PutImageCredential404JSONResponse) VisitPutImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutImageCredential413JSONResponse struct{ TooLargeJSONResponse }
+
+func (response PutImageCredential413JSONResponse) VisitPutImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type PutImageCredential500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response PutImageCredential500JSONResponse) VisitPutImageCredentialResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
 
 type ListMachineCredentialsRequestObject struct {
 }
@@ -8955,6 +9717,15 @@ func (response GetVersion200JSONResponse) VisitGetVersionResponse(w http.Respons
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// Delete an image's login (either spelling of the name)
+	// (DELETE /v1/credentials/images/{name})
+	DeleteImageCredential(ctx context.Context, request DeleteImageCredentialRequestObject) (DeleteImageCredentialResponseObject, error)
+	// An image's sealed login, if the store holds one
+	// (GET /v1/credentials/images/{name})
+	GetImageCredential(ctx context.Context, request GetImageCredentialRequestObject) (GetImageCredentialResponseObject, error)
+	// Store an image's login, replacing any record for the stripped name
+	// (PUT /v1/credentials/images/{name})
+	PutImageCredential(ctx context.Context, request PutImageCredentialRequestObject) (PutImageCredentialResponseObject, error)
 	// List metal and alien machines (names and kinds only)
 	// (GET /v1/credentials/machines)
 	ListMachineCredentials(ctx context.Context, request ListMachineCredentialsRequestObject) (ListMachineCredentialsResponseObject, error)
@@ -9086,6 +9857,91 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// DeleteImageCredential operation middleware
+func (sh *strictHandler) DeleteImageCredential(w http.ResponseWriter, r *http.Request, name Name) {
+	var request DeleteImageCredentialRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteImageCredential(ctx, request.(DeleteImageCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteImageCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteImageCredentialResponseObject); ok {
+		if err := validResponse.VisitDeleteImageCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetImageCredential operation middleware
+func (sh *strictHandler) GetImageCredential(w http.ResponseWriter, r *http.Request, name Name) {
+	var request GetImageCredentialRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetImageCredential(ctx, request.(GetImageCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetImageCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetImageCredentialResponseObject); ok {
+		if err := validResponse.VisitGetImageCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutImageCredential operation middleware
+func (sh *strictHandler) PutImageCredential(w http.ResponseWriter, r *http.Request, name Name) {
+	var request PutImageCredentialRequestObject
+
+	request.Name = name
+
+	var body PutImageCredentialJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutImageCredential(ctx, request.(PutImageCredentialRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutImageCredential")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutImageCredentialResponseObject); ok {
+		if err := validResponse.VisitPutImageCredentialResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListMachineCredentials operation middleware
@@ -10024,181 +10880,190 @@ func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"q205Oh4dgF/p/w8AHfW0p1DEAAA=",
+	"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",
+	"btlgQSeifmtcPToe7YNf6f8PABhFN7vt0gAA",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: vmtool store API
-  version: 1.5.0
+  version: 1.6.0
   description: >
     HTTP surface of `vmtool-store`, the image and credential store that runs as
     a container behind a TLS-terminating proxy. Spec-first: models, stdlib
@@ -320,7 +320,9 @@ paths:
             type: string
       responses:
         "200":
-          description: The record. The only response of the store that carries a secret.
+          description: >
+            The record. A response of the store that carries a secret, as do
+            the image credential GET and the machine credential GET.
           content:
             application/json:
               schema:
@@ -364,6 +366,94 @@ paths:
     delete:
       operationId: deleteVMCredential
       summary: Delete a VM's credentials (whatever UUID they are for)
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /v1/credentials/images/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getImageCredential
+      summary: An image's sealed login, if the store holds one
+      description: >
+        The name is normalized by stripping one trailing `.qcow2` before
+        lookup, so `ubuntu2404` and `ubuntu2404.qcow2` are one record. No
+        record is 404 and that body carries no secret. Added in 1.6.0.
+      responses:
+        "200":
+          description: >
+            The opened record. A response of the store that carries a secret,
+            as do the VM credential GET and the machine credential GET.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageCredential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No record. The body carries no secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      operationId: putImageCredential
+      summary: Store an image's login, replacing any record for the stripped name
+      description: >
+        The name is normalized by stripping one trailing `.qcow2` before
+        seal, so both spellings are one row. Requires `username` and
+        `password`, both non-empty. `private_key` and `public_key` are both
+        present or both absent; a half pair is 400 and nothing is written.
+        Both omitted, or both empty, is a password-only record (the key
+        columns stay present and seal empty plaintexts). Answers 404 when
+        the store has no image under the stripped name and none under the
+        stripped name plus `.qcow2`. The body never echoes the password or
+        either key. Added in 1.6.0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageCredentialInput"
+      responses:
+        "200":
+          description: Stored. The body never echoes a secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageCredentialRef"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No image under either spelling of the name. The body carries no secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: deleteImageCredential
+      summary: Delete an image's login (either spelling of the name)
+      description: >
+        The name is normalized by stripping one trailing `.qcow2`. Added in
+        1.6.0.
       responses:
         "204":
           description: Deleted.
@@ -1148,6 +1238,50 @@ components:
           type: string
         uuid:
           type: string
+        updated:
+          type: string
+          format: date-time
+    ImageCredentialInput:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          maxLength: 65536
+        password:
+          type: string
+          maxLength: 65536
+        private_key:
+          type: string
+          maxLength: 65536
+        public_key:
+          type: string
+          maxLength: 65536
+    ImageCredential:
+      type: object
+      required: [name, username, password, private_key, public_key, updated]
+      properties:
+        name:
+          type: string
+          description: The name with one trailing .qcow2 stripped.
+        username:
+          type: string
+        password:
+          type: string
+        private_key:
+          type: string
+        public_key:
+          type: string
+        updated:
+          type: string
+          format: date-time
+    ImageCredentialRef:
+      type: object
+      required: [name, updated]
+      properties:
+        name:
+          type: string
+          description: The name with one trailing .qcow2 stripped.
         updated:
           type: string
           format: date-time

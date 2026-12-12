@@ -284,3 +284,94 @@ func (h *handlers) DeleteMachineCredential(ctx context.Context, req storeapi.Del
 	}
 	return storeapi.DeleteMachineCredential204Response{}, nil
 }
+
+// ---- image credentials ----------------------------------------------------
+
+func (h *handlers) GetImageCredential(ctx context.Context, req storeapi.GetImageCredentialRequestObject) (storeapi.GetImageCredentialResponseObject, error) {
+	if !validImageName(req.Name) {
+		return storeapi.GetImageCredential400JSONResponse{BadRequestJSONResponse: fieldErr("name")}, nil
+	}
+	if !h.img.dbReady() {
+		return storeapi.GetImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	c, err := h.img.db.GetImageCredential(ctx, req.Name)
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		return storeapi.GetImageCredential404JSONResponse{Error: "not found"}, nil
+	case err != nil:
+		h.img.fail("get image credential", err)
+		return storeapi.GetImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	return storeapi.GetImageCredential200JSONResponse{
+		Name: c.Name, Username: c.Username, Password: c.Password,
+		PrivateKey: c.PrivateKey, PublicKey: c.PublicKey, Updated: c.Updated,
+	}, nil
+}
+
+func (h *handlers) PutImageCredential(ctx context.Context, req storeapi.PutImageCredentialRequestObject) (storeapi.PutImageCredentialResponseObject, error) {
+	bad := func(f string) (storeapi.PutImageCredentialResponseObject, error) {
+		return storeapi.PutImageCredential400JSONResponse{BadRequestJSONResponse: fieldErr(f)}, nil
+	}
+	b := req.Body
+	var priv, pub string
+	if b != nil {
+		priv, pub = deref(b.PrivateKey), deref(b.PublicKey)
+	}
+	switch {
+	case !validImageName(req.Name):
+		return bad("name")
+	case b == nil:
+		return bad("body")
+	case b.Username == "" || !validSecret(b.Username):
+		return bad("username")
+	case b.Password == "" || !validSecret(b.Password):
+		return bad("password")
+	case !validSecret(priv):
+		return bad("private_key")
+	case !validSecret(pub):
+		return bad("public_key")
+	case priv == "" && pub != "":
+		return bad("private_key")
+	case priv != "" && pub == "":
+		return bad("public_key")
+	}
+	if !h.img.dbReady() {
+		return storeapi.PutImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	rec := db.ImageCredential{
+		Name: req.Name, Username: b.Username, Password: b.Password,
+		PrivateKey: priv, PublicKey: pub,
+	}
+	err := h.img.db.PutImageCredential(ctx, rec)
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		return storeapi.PutImageCredential404JSONResponse{Error: "not found"}, nil
+	case err != nil:
+		h.img.fail("put image credential", err)
+		return storeapi.PutImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	got, err := h.img.db.GetImageCredential(ctx, req.Name)
+	if err != nil {
+		h.img.fail("get image credential", err)
+		return storeapi.PutImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	return storeapi.PutImageCredential200JSONResponse{Name: got.Name, Updated: got.Updated}, nil
+}
+
+func (h *handlers) DeleteImageCredential(ctx context.Context, req storeapi.DeleteImageCredentialRequestObject) (storeapi.DeleteImageCredentialResponseObject, error) {
+	switch {
+	case !validImageName(req.Name):
+		return storeapi.DeleteImageCredential400JSONResponse{BadRequestJSONResponse: fieldErr("name")}, nil
+	case !h.img.dbReady():
+		return storeapi.DeleteImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	err := h.img.db.DeleteImageCredential(ctx, req.Name)
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		return storeapi.DeleteImageCredential404JSONResponse{NotFoundJSONResponse: notFound}, nil
+	case err != nil:
+		h.img.fail("delete image credential", err)
+		return storeapi.DeleteImageCredential500JSONResponse{InternalErrorJSONResponse: internalErr}, nil
+	}
+	return storeapi.DeleteImageCredential204Response{}, nil
+}
