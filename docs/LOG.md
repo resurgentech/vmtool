@@ -3319,3 +3319,12 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
 - Report: `docs/reports/2026-12-13-Q1-template-change-kicks-inventory.md`.
+
+## 2026-12-13 — Q2 `create --playbook` returns only after the guest is back from its reboot
+
+- After the playbook, create reads the guest's boot id (`/proc/sys/kernel/random/boot_id`) over the login the playbook left, reboots, and waits (up to `ssh_wait_seconds`, on the SSH clock) for a login that answers a different boot id; the returned info is read after that. With no readable boot id it waits for SSH to fail once and answer again. `reboot done` is held until the new boot answers; no new stage, no spec change.
+- On timeout: `<host>/<vm> did not come back from its reboot within ...`, the playbook succeeded and the VM is left running; exit non-zero. Create without `--playbook` is unchanged.
+- `pkg/vmtool`: `ReadBootID`, `WaitNewBoot`. The testexec ssh stub answers boot-id reads (scriptable with `STUB_BOOT_ANSWERS`, `STUB_PROBE_ANSWERS`). README's create waits say so.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.
+- Report: `docs/reports/2026-12-13-Q2-create-playbook-waits-for-reboot.md`.

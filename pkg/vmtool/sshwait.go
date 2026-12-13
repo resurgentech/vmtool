@@ -1,8 +1,12 @@
 package vmtool
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -44,6 +48,11 @@ func (c SSHClock) sleep(d time.Duration) {
 // also turns password authentication off, so a password login instead gets
 // NumberOfPasswordPrompts=1, which makes a wrong password fail at once.
 func ProbeSSH(t Tunnel, host, name string, auth Auth) (*exec.Cmd, error) {
+	return probeCmd(t, host, name, auth, "true")
+}
+
+// probeCmd is ProbeSSH running remote instead of true.
+func probeCmd(t Tunnel, host, name string, auth Auth, remote ...string) (*exec.Cmd, error) {
 	if err := validVMKey(host, name); err != nil {
 		return nil, err
 	}
@@ -59,7 +68,7 @@ func ProbeSSH(t Tunnel, host, name string, auth Auth) (*exec.Cmd, error) {
 	} else {
 		opts = append(opts, "-o", "BatchMode=yes")
 	}
-	cmd := buildSSH(host+"/"+name, true, auth, opts, []string{"true"})
+	cmd := buildSSH(host+"/"+name, true, auth, opts, remote)
 	cmd.Env = t.Environ(cmd.Environ())
 	return cmd, nil
 }
@@ -83,6 +92,87 @@ func WaitSSH(t Tunnel, host, name string, auth Auth, timeout time.Duration, clk 
 		}
 		if !clk.now().Add(SSHProbeInterval).Before(deadline) {
 			return string(out), fmt.Errorf("waiting for SSH: %w", err)
+		}
+		clk.sleep(SSHProbeInterval)
+	}
+}
+
+// BootIDPath is the guest file whose content is new at every boot.
+const BootIDPath = "/proc/sys/kernel/random/boot_id"
+
+var bootIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// errNotStarted marks a probe that could not start (a missing tool), which no
+// retry fixes.
+var errNotStarted = errors.New("the probe could not start")
+
+// ReadBootID logs in to VM name on host once, with ProbeSSH's options, and
+// returns the guest's boot id (BootIDPath). It fails when the login fails,
+// the file cannot be read, or what it holds is not a boot id; out is what
+// the attempt printed (stderr, then the unexpected stdout).
+func ReadBootID(t Tunnel, host, name string, auth Auth) (id, out string, err error) {
+	cmd, err := probeCmd(t, host, name, auth, "cat", BootIDPath)
+	if err != nil {
+		return "", "", err
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if cmd.Err != nil {
+			return "", stderr.String(), fmt.Errorf("%w: %w", errNotStarted, err)
+		}
+		return "", stderr.String(), err
+	}
+	id = strings.TrimSpace(stdout.String())
+	if !bootIDRe.MatchString(id) {
+		return "", stderr.String() + stdout.String(), fmt.Errorf("%s did not hold a boot id", BootIDPath)
+	}
+	return id, stderr.String(), nil
+}
+
+// WaitNewBoot blocks until VM name on host is back from a reboot, retrying
+// every SSHProbeInterval for at most timeout, and returns the last attempt's
+// output. With old (the boot id read before the reboot) it waits for a login
+// that answers a different boot id: one that still answers old is a guest
+// not yet down. With old empty (the id could not be read) it waits for a
+// probe (ProbeSSH) to fail at least once and then for one to work.
+func WaitNewBoot(t Tunnel, host, name string, auth Auth, old string, timeout time.Duration, clk SSHClock) (string, error) {
+	deadline := clk.now().Add(timeout)
+	down := false
+	for {
+		var out string
+		var err error
+		if old != "" {
+			var id string
+			id, out, err = ReadBootID(t, host, name, auth)
+			if err == nil && id == old {
+				err = fmt.Errorf("the guest still answers boot id %s: it has not gone down yet", old)
+			}
+			if errors.Is(err, errNotStarted) {
+				return out, fmt.Errorf("waiting for the reboot: %w", err)
+			}
+		} else {
+			cmd, cerr := ProbeSSH(t, host, name, auth)
+			if cerr != nil {
+				return "", fmt.Errorf("waiting for the reboot: %w", cerr)
+			}
+			b, rerr := cmd.CombinedOutput()
+			out = string(b)
+			switch {
+			case rerr != nil && cmd.Err != nil:
+				return out, fmt.Errorf("waiting for the reboot: %w", rerr)
+			case rerr != nil:
+				down = true
+				err = rerr
+			case !down:
+				err = errors.New("SSH has not dropped yet: the guest is not down")
+			}
+		}
+		if err == nil {
+			return out, nil
+		}
+		if !clk.now().Add(SSHProbeInterval).Before(deadline) {
+			return out, fmt.Errorf("waiting for the reboot: %w", err)
 		}
 		clk.sleep(SSHProbeInterval)
 	}

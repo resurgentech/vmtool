@@ -1348,6 +1348,18 @@ its `ip_wait_seconds` to that host's daemon. The keys in a hypervisor's
 `config.yml` are accepted and unused. A value below 0 or above 3600 is a
 config load error naming the key.
 
+After a `--playbook` run, `create` reboots the guest and returns only when it
+is back from that reboot, so the next `exec` or `ssh` reaches the new boot.
+Before the reboot it reads the guest's boot id
+(`/proc/sys/kernel/random/boot_id`) over the login the playbook left; after
+it, it waits, up to `ssh_wait_seconds`, for a login that answers a different
+boot id (one that still answers the old id is a guest not yet down). A guest
+whose boot id cannot be read is waited for by SSH failing at least once and
+then answering. The `reboot` stage is done only when the new boot answers. If
+it does not in time, `create` fails with `<host>/<vm> did not come back from
+its reboot within ...`; the playbook succeeded and the VM is left defined and
+running. Without `--playbook` there is no reboot and no second wait.
+
 If no address arrives, or SSH does not answer, in time, `create` fails (exit
 non-zero, REST 500 with the VM in the body) but leaves the VM defined and
 running: delete it, or fix the guest and use it. The CLI says `VM "<ref>"

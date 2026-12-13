@@ -189,8 +189,13 @@ func TestCreateWaitsForSSHBeforePlaybook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(log)
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	// the boot id reads around the playbook's reboot are not waits
+	var lines []string
+	for _, l := range callsWith(log, "") {
+		if !strings.HasPrefix(l, "bootid ") {
+			lines = append(lines, l)
+		}
+	}
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "probe ") || !strings.HasPrefix(lines[1], "other ") {
 		t.Fatalf("calls = %q", lines)
 	}

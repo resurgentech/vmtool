@@ -50,7 +50,9 @@ func newCredHarness(t *testing.T, uuid string) *credHarness {
 	testexec.Stub(t, map[string]string{
 		"ssh": "#!/bin/sh\nn=$(cat '" + h.count + "' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '" + h.count + "'\n" +
 			"printf '%s\\n' \"$@\" >> '" + h.argv + "'; echo ---- >> '" + h.argv + "'\nenv > '" + h.env + "'\n" +
-			"[ \"$STUB_SSH\" = always255 ] && exit 255\n[ \"$STUB_SSH\" = first255 ] && [ \"$n\" = 1 ] && exit 255\nexit 0\n",
+			"[ \"$STUB_SSH\" = always255 ] && exit 255\n[ \"$STUB_SSH\" = first255 ] && [ \"$n\" = 1 ] && exit 255\n" +
+			// create's boot id read, before and after the playbook's reboot: a new id each call
+			"case \"$*\" in *boot_id*) printf '00000000-0000-4000-8000-%012d\\n' \"$n\";; esac\nexit 0\n",
 		"sshpass": "#!/bin/sh\nshift 2\nexec ssh \"$@\"\n",
 		"ansible": "#!/bin/sh\nexit 0\n",
 		"ansible-playbook": "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '" + h.argv + "'; echo ---- >> '" + h.argv + "'\n" +

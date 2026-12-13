@@ -133,3 +133,36 @@ func TestWaitSSHRefusesBadTunnelAndName(t *testing.T) {
 		t.Error("bad host: want error")
 	}
 }
+
+// ReadBootID takes the id from stdout only (ssh's warnings are on stderr)
+// and refuses what is not a boot id.
+func TestReadBootID(t *testing.T) {
+	for name, c := range map[string]struct {
+		stdout, stderr, want string
+		ok                   bool
+	}{
+		"id":           {"22222222-2222-4222-8222-222222222222\n", "Warning: added host\n", "22222222-2222-4222-8222-222222222222", true},
+		"empty":        {"", "", "", false},
+		"not an id":    {"hello\n", "", "", false},
+		"upper or odd": {"2222-22\n", "", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ssh := "#!/bin/sh\necho \"$*\" > '" + filepath.Join(t.TempDir(), "argv") + "'\nprintf '" + c.stdout + "'\nprintf '" + c.stderr + "' >&2\nexit 0\n"
+			testexec.Stub(t, map[string]string{"ssh": ssh})
+			id, _, err := ReadBootID(probeTunnel, "jetfire", "web", Auth{User: "u", KeyPath: "/k/id"})
+			if (err == nil) != c.ok || id != c.want {
+				t.Fatalf("id %q err %v, want %q ok=%v", id, err, c.want, c.ok)
+			}
+		})
+	}
+}
+
+// With no old id, WaitNewBoot returns only after a probe has failed and a
+// later one works; a guest whose SSH never drops times out.
+func TestWaitNewBootFallback(t *testing.T) {
+	stubProbeSSH(t, 0, "")
+	fc := &probeClock{t: time.Unix(1000, 0)}
+	if _, err := WaitNewBoot(probeTunnel, "jetfire", "web", Auth{User: "u", KeyPath: "/k/id"}, "", 5*time.Second, fc.clk()); err == nil {
+		t.Fatal("returned although SSH never dropped")
+	}
+}

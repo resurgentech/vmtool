@@ -56,9 +56,40 @@ exit 0
 // is set (it came through sshpass -e), and exits 0; with STUB_WAIT_FAIL set it
 // prints "wait boom: sshd not answering" and exits 255. sshpassScript runs
 // the stub ssh with the arguments after "-e ssh".
+//
+// A call whose argv names boot_id (create's boot identity read) appends
+// "bootid <argv>" instead and prints a boot id: a new one on every call
+// (00000000-0000-4000-8000-<n>, n counting from 1), so a reboot is seen at
+// once. STUB_BOOT_ANSWERS, a file of one answer per line, scripts them
+// instead: the n-th read takes line n (the last line once they run out); a
+// boot id is printed, "down" is a refused connection (exit 255), "nofile" is
+// a guest with no such file (exit 1). STUB_PROBE_ANSWERS scripts the plain
+// probes the same way ("down" fails one; anything else answers).
 const sshScript = `#!/bin/sh
+next() {
+  n=$(cat "$2" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$2"
+  a=$(sed -n "${n}p" "$1"); [ -n "$a" ] || a=$(tail -n 1 "$1"); echo "$a"
+}
+case "$*" in
+*boot_id*)
+  echo "bootid ${SSHPASS:+(sshpass) }$*" >> '@LOG@'
+  if [ -n "$STUB_WAIT_FAIL" ]; then echo "wait boom: sshd not answering"; exit 255; fi
+  if [ -z "$STUB_BOOT_ANSWERS" ]; then
+    n=$(cat '@LOG@.boot' 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > '@LOG@.boot'
+    printf '00000000-0000-4000-8000-%012d\n' "$n"; exit 0
+  fi
+  a=$(next "$STUB_BOOT_ANSWERS" '@LOG@.boot')
+  case "$a" in
+  down) echo "ssh: connect to host web port 22: Connection refused" >&2; exit 255 ;;
+  nofile) echo "cat: /proc/sys/kernel/random/boot_id: No such file or directory" >&2; exit 1 ;;
+  *) echo "$a"; exit 0 ;;
+  esac ;;
+esac
 echo "probe ${SSHPASS:+(sshpass) }$*" >> '@LOG@'
 if [ -n "$STUB_WAIT_FAIL" ]; then echo "wait boom: sshd not answering"; exit 255; fi
+if [ -n "$STUB_PROBE_ANSWERS" ] && [ "$(next "$STUB_PROBE_ANSWERS" '@LOG@.probe')" = down ]; then
+  echo "ssh: connect to host web port 22: Connection refused"; exit 255
+fi
 exit 0
 `
 

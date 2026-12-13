@@ -276,7 +276,8 @@ func TestCreateGrowAndPlaybookShareOneWait(t *testing.T) {
 	for _, c := range r.ansibleCalls() {
 		if strings.HasPrefix(c, "probe ") {
 			waits++
-		} else {
+		} else if !strings.HasPrefix(c, "bootid ") { // the reboot's boot id reads
+
 			ansible++
 		}
 	}

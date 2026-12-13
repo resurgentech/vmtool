@@ -583,12 +583,33 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		}
 		emit(in, "playbook", "done", in.Playbook+" done", out)
 
-		emit(in, "reboot", "start", "rebooting", "")
+		// The reboot is an ACPI request that returns at once: create waits
+		// for the new boot, so the caller's next exec or ssh reaches the
+		// guest that came back. The login is the one the playbook left (it
+		// may have written the VM's folder, e.g. rotate_bot.yml).
+		auth = vmtool.ResolveVMAuth(ref.Host, ref.Name, vmtool.Auth{User: cfg.SSHUser, Password: cfg.SSHPass})
+		bootID, _, idErr := vmtool.ReadBootID(s.Tunnel, ref.Host, ref.Name, auth)
+		startMsg := "rebooting"
+		if idErr != nil {
+			bootID = ""
+			startMsg = "rebooting (the guest's boot id could not be read: waiting for SSH to drop and answer again)"
+		}
+		emit(in, "reboot", "start", startMsg, "")
 		if err := m.Reboot(cfg.Name); err != nil {
 			emit(in, "reboot", "error", err.Error(), "")
 			return info, wrap("create", err)
 		}
-		emit(in, "reboot", "done", "rebooted", "")
+		out, err = vmtool.WaitNewBoot(s.Tunnel, ref.Host, ref.Name, auth, bootID, sshTimeout,
+			vmtool.SSHClock{Now: s.Now, Sleep: s.SSHSleep})
+		if err != nil {
+			err = fmt.Errorf("%s did not come back from its reboot within %s (%w); the playbook succeeded and the VM exists and is running: check it with vmtool info, or delete it", ref, sshTimeout, err)
+			emit(in, "reboot", "error", err.Error(), out)
+			if cur, ierr := m.Info(cfg.Name); ierr == nil && cur != nil {
+				info = cur
+			}
+			return info, &Error{Kind: KindInternal, Op: "reboot", Err: err, Output: out}
+		}
+		emit(in, "reboot", "done", "rebooted: the new boot answers SSH", "")
 	}
 
 	info, err = m.Info(cfg.Name)
