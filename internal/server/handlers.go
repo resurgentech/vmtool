@@ -54,7 +54,7 @@ type handlers struct {
 	poolDir string
 	// kicker is the inventory reporter (hypervisor daemon with a store and a
 	// host token); nil means none. slogRequests kicks it after a 2xx answer
-	// of an operation in vmChangeOps.
+	// of an operation in vmChangeOps (an inventory change: VMs or templates).
 	kicker Kicker
 	// console is the open consoles and their limits (console.go).
 	console consoles

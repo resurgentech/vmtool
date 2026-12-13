@@ -3311,3 +3311,11 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 
 - `vmtool images delete --store <name>` deletes an image from the store through the existing store route (`DELETE /v1/images/{name}`, store API unchanged) and the app's `DeleteStoreImage`. The store drops the image's recorded login with it once neither spelling remains. A host's cached copy, templates built from it and `.images/<name>/` are left. `--store` with `--pool` or `--host` is a usage error (exit 2); with no store in use it refuses like the other store commands. `--json` prints `{"deleted": <name>, "store": true}`.
 - Commits: the commit that adds this entry.
+
+## 2026-12-13 — Q1 A template change sends the host's inventory report
+
+- A 2xx `createTemplate` (image build or save) and `deleteTemplate` now kick the daemon's inventory reporter, so the store's template list follows a delete or a new template at once instead of at the next VM change or daemon start. A 2xx `cloneVolume` kicks too: a clone into a thin pool builds the image's template first when the pool has none.
+- `exportTemplate`, `listTemplates`, `createVolume` and `createPool` stay out; the classification test names both lists. The comments on `vmChangeOps` and `Kicker` say "inventory change" (VMs or templates). No store, spec or report-shape change.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.
+- Report: `docs/reports/2026-12-13-Q1-template-change-kicks-inventory.md`.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -26,9 +27,9 @@ import (
 	"github.com/resurgentech/vmtool/spec"
 )
 
-// noVMChange is every operation that leaves what a VM looks like alone. Each
-// operation of vmtool.yaml is in this set or in vmChangeOps, so a new route
-// cannot be forgotten: the walk below fails on it.
+// noVMChange is every operation that leaves the host's inventory alone: its
+// VMs and its templates. Each operation of vmtool.yaml is in this set or in
+// vmChangeOps, so a new route cannot be forgotten: the walk below fails on it.
 var noVMChange = map[string]string{
 	"getDocs": "docs", "getOpenAPISpec": "docs", "getOpenAPIJSON": "docs", "getVersion": "read", "getKeyRequestDiscovery": "read", "getPersonalKeys": "read",
 	"listHosts": "read", "listVMs": "read", "getVM": "read", "getVMScreenshot": "read",
@@ -44,10 +45,11 @@ var noVMChange = map[string]string{
 	"listBridges": "read", "listImages": "images, not VMs",
 	"deleteImage": "images", "uploadImage": "images", "fetchImage": "images", "putImageCredential": "an image login, not a VM",
 	"getImageManifest": "images", "getImageBlob": "images", "getImagePath": "images",
-	"listPools": "read", "createPool": "a pool is not a VM",
-	"listTemplates": "templates", "createTemplate": "templates", "deleteTemplate": "templates", "exportTemplate": "templates",
-	"createVolume": "an unattached volume is not a VM's disk", "cloneVolume": "an unattached volume",
-	"getInventory": "read", "setVMComment": "a store write: the comment is in the store's notes, never in the VM",
+	"listPools": "read", "createPool": "a libvirt pool: neither a VM nor a template (thin pools are made outside vmtool)",
+	"listTemplates":  "read",
+	"exportTemplate": "makes an export volume, never a template; the digest it records is not in the report",
+	"createVolume":   "an unattached volume is not a VM's disk, and a thin pool refuses it",
+	"getInventory":   "read", "setVMComment": "a store write: the comment is in the store's notes, never in the VM",
 	"listPlaybooks": "read", "listMachines": "metal machines, not VMs", "addMachine": "machines",
 	"getMachine": "machines", "removeMachine": "machines", "rebootMachine": "machines",
 	"execMachine": "machines", "openMachineConsole": "machines", "runMachinePlaybook": "machines",
@@ -76,7 +78,7 @@ func TestEveryOperationIsClassified(t *testing.T) {
 	}
 	sort.Strings(unknown)
 	if len(unknown) > 0 {
-		t.Errorf("operations in neither vmChangeOps nor noVMChange (decide whether they change a VM): %v", unknown)
+		t.Errorf("operations in neither vmChangeOps nor noVMChange (decide whether they change the inventory: a VM or a template): %v", unknown)
 	}
 	if len(both) > 0 {
 		t.Errorf("operations in both sets: %v", both)
@@ -95,9 +97,16 @@ func TestEveryOperationIsClassified(t *testing.T) {
 	}
 	for _, id := range []string{"defineVM", "deleteVMDefinition", "deleteVM", "startVM", "stopVM", "resumeVM", "poweroffVM",
 		"rebootVM", "setAutostart", "addDisk", "migrateDisk", "resizeVMVolume", "resizeVolume",
-		"attachInterface", "detachInterface"} {
+		"attachInterface", "detachInterface",
+		// templates are in the report too
+		"createTemplate", "deleteTemplate", "cloneVolume"} {
 		if !vmChangeOps[id] {
-			t.Errorf("%s is missing from the VM change set", id)
+			t.Errorf("%s is missing from the inventory change set", id)
+		}
+	}
+	for _, id := range []string{"exportTemplate", "listTemplates", "createVolume", "createPool"} {
+		if vmChangeOps[id] {
+			t.Errorf("%s changes no template and no VM; it must not kick", id)
 		}
 	}
 	// A comment is a store write: it changes nothing the host reports.
@@ -158,6 +167,59 @@ func TestVMChangeKicksOnSuccessOnly(t *testing.T) {
 	h2 := kickServer(t, &fakeMgr{}, nil)
 	if rec := do(h2, "PUT", "/v1/hosts/box/vms/vm1/autostart", `{"enabled":false}`); rec.Code != 200 {
 		t.Fatalf("no reporter: %d", rec.Code)
+	}
+}
+
+// A 2xx create or delete of a template kicks the reporter once (the report
+// carries the host's templates); a refused or failed one does not. A clone
+// into a thin pool may build the image's template first, so a 2xx clone
+// kicks too.
+func TestTemplateChangeKicksOnSuccessOnly(t *testing.T) {
+	k := &kickCount{}
+	m := &tmplMgr{rtMgr: newRTMgr(t)}
+	t.Chdir(t.TempDir())
+	res := hosts.NewWith("box", config.RoleHypervisor, nil, func() (app.Manager, func(), error) { return m, func() {}, nil })
+	h := handlerFor(&handlers{hosts: res, role: config.RoleHypervisor, kicker: k})
+	step := func(what, method, path, body string, code, kicks int) {
+		t.Helper()
+		if rec := do(h, method, path, body); rec.Code != code {
+			t.Fatalf("%s: %d %s, want %d", what, rec.Code, rec.Body, code)
+		}
+		if k.get() != kicks {
+			t.Fatalf("%s: kicks = %d, want %d", what, k.get(), kicks)
+		}
+	}
+	step("delete", "DELETE", "/v1/hosts/box/templates/img1?pool=thin-test", "", 200, 1)
+	step("create", "POST", "/v1/hosts/box/templates", `{"image":"img1","pool":"thin-test"}`, 201, 2)
+	step("list", "GET", "/v1/hosts/box/templates", "", 200, 2)
+	step("create: bad body", "POST", "/v1/hosts/box/templates", `{"pool":"thin-test"}`, 400, 2)
+	step("delete: bad name", "DELETE", "/v1/hosts/box/templates/.hidden", "", 400, 2)
+	m.err = fmt.Errorf("%q is not a template: %w", "vm1", vmtool.ErrNotFound)
+	step("delete: not found", "DELETE", "/v1/hosts/box/templates/vm1", "", 404, 2)
+	m.err = &app.Error{Kind: app.KindConflict, Err: errors.New("matches 2 templates")}
+	step("delete: ambiguous", "DELETE", "/v1/hosts/box/templates/img1", "", 409, 2)
+	m.err = &app.Error{Kind: app.KindConflict, Err: vmtool.ErrThinNoRoom}
+	step("create: no room", "POST", "/v1/hosts/box/templates", `{"image":"img1","pool":"thin-test"}`, 409, 2)
+	m.err = fmt.Errorf("image: %w", vmtool.ErrNotFound)
+	step("create: no image", "POST", "/v1/hosts/box/templates", `{"image":"img1","pool":"thin-test"}`, 404, 2)
+
+	fm, pool := poolFixture(t)
+	k2 := &kickCount{}
+	h2 := kickServer(t, fm, k2)
+	base := filepath.Join(pool, "base.qcow2")
+	fm.volPath = filepath.Join(pool, "web.qcow2")
+	if rec := do(h2, "POST", "/v1/hosts/box/volumes/clone", `{"base_path":"`+base+`","new_name":"web"}`); rec.Code != 201 {
+		t.Fatalf("clone: %d %s", rec.Code, rec.Body)
+	}
+	if k2.get() != 1 {
+		t.Fatalf("clone: kicks = %d, want 1", k2.get())
+	}
+	fm.err = &app.Error{Kind: app.KindConflict, Err: vmtool.ErrThinNoRoom}
+	if rec := do(h2, "POST", "/v1/hosts/box/volumes/clone", `{"base_path":"`+base+`","new_name":"web2"}`); rec.Code != 409 {
+		t.Fatalf("clone: no room: %d %s", rec.Code, rec.Body)
+	}
+	if k2.get() != 1 {
+		t.Fatalf("a failed clone kicked: %d", k2.get())
 	}
 }
 

@@ -11,22 +11,28 @@ import (
 	"github.com/resurgentech/vmtool/internal/storeclient"
 )
 
-// Kicker is what the request log kicks after a VM change: the inventory
-// reporter, whose Kick never blocks.
+// Kicker is what the request log kicks after an inventory change (a VM's or
+// a template's): the inventory reporter, whose Kick never blocks.
 type Kicker interface{ Kick() }
 
-// vmChangeOps are the operations whose success changes what a VM looks like
-// in the store's inventory (state, disks, autostart, existence). A comment is
-// not one: it is written to the store by the workstation, not by the host. The
-// server kicks the reporter after a 2xx answer of one of them. Every
-// operation of vmtool.yaml is here or in noVMChange (inventory_test.go), so
-// a new route cannot be forgotten.
+// vmChangeOps are the operations whose success changes the host's inventory
+// in the store: what a VM looks like (state, disks, autostart, existence) or
+// which templates the host has. A comment is not one: it is written to the
+// store by the workstation, not by the host. The server kicks the reporter
+// after a 2xx answer of one of them. Every operation of vmtool.yaml is here
+// or in noVMChange (inventory_test.go), so a new route cannot be forgotten.
 var vmChangeOps = map[string]bool{
 	"defineVM": true, "deleteVMDefinition": true, "deleteVM": true,
 	"startVM": true, "stopVM": true, "resumeVM": true, "poweroffVM": true, "rebootVM": true,
 	"setAutostart": true, "addDisk": true, "migrateDisk": true, "resizeVMVolume": true, "resizeVolume": true,
 	// a card on a vmtool network is in the VM's report (its networks)
 	"attachInterface": true, "detachInterface": true,
+	// the report carries the host's templates: a build or a save makes one,
+	// a delete removes one
+	"createTemplate": true, "deleteTemplate": true,
+	// a clone into a thin pool builds the image's template first when the
+	// pool has none
+	"cloneVolume": true,
 }
 
 // startInventory starts the reporter of a hypervisor daemon, or does not: with
