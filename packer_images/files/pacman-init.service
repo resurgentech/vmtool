@@ -1,0 +1,17 @@
+# Installed to /etc/systemd/system/ by the arch* templates. The image ships no
+# /etc/pacman.d/gnupg, because pacman's keyring holds a private signing key
+# that clones must not share. Each clone makes its own at first boot, before
+# anyone can log in and run pacman.
+[Unit]
+Description=Make the pacman keyring this image was shipped without
+ConditionPathExists=!/etc/pacman.d/gnupg
+Before=sshd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate
+
+[Install]
+WantedBy=multi-user.target

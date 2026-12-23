@@ -355,3 +355,18 @@ rewrites.
   so it pins all seven templates). Red before the change, green after.
 - Existing images and VMs keep the old behaviour until a rebuild (not run
   here) or a hand edit of the guest's netplan (README gives the line).
+
+## 2026-12-23 — AO2, AO3 Arch images: `arch`, `arch_btrfs`, `arch_gui`, `arch_btrfs_gui`
+
+- Four templates install Arch from the official ISO (2026.12.01, pinned by date and sum) with one shared script,
+  `files/arch-install.sh`; the live system's login comes from a `cidata` CD, so no boot command is typed. The `_gui`
+  two add `../ansible/playbooks/install_gui_arch.yml`. New shared files: `99-wildcard.network`, `pacman-init.service`.
+- `just check` runs a list of shape checks per family, taken from the template's name (`ubuntu*`, `arch*`,
+  `omarchy*`; any other name fails). The Ubuntu list is the one that ran before; the rolling-URL check also covers
+  `/latest/`.
+- All four are in the store and passed the acceptance test: two clones each, their own identity, the disk filled, a
+  reboot, and on the `_gui` two a logged-in GNOME (Wayland) desktop on screen. On a clone of `arch`, `pacman -Syu`, a
+  kernel reinstall and a reboot kept every enabled unit.
+- CLAUDE.md: "Arch" (route, differences, `pacman -Syu` rule, rebuild routine) and what a new family needs.
+- Gate: `just check` here and in the repo root, green.
+- Commits: the commit that adds this entry.

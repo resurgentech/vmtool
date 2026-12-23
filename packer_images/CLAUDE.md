@@ -15,10 +15,14 @@ Packer-based QEMU/KVM VM image builder. Builds qcow2 images and installs them in
 | `ubuntu2604_btrfs` | 26.04.1 live-server ISO, explicit `storage: config:` | 10G disk; ESP on partition 1, flat btrfs root on partition 2, no swap file |
 | `ubuntu2604_btrfs_gui` | 26.04.1 live-server ISO, explicit `storage: config:` | 20G disk; `ubuntu2604_btrfs` storage (ESP p1, btrfs root p2) plus the `install_gui.yml` playbook |
 | `ubuntu2604_gui` | 26.04.1 live-server ISO | 20G disk; same shared `install_gui.yml` playbook |
+| `arch` | Arch ISO 2026.12.01, `files/arch-install.sh` | 10G disk; ESP on partition 1, ext4 root on partition 2, no swap |
+| `arch_btrfs` | same ISO and script (`ROOT_FS=btrfs`) | 10G disk; as `arch` with a flat btrfs root |
+| `arch_gui` | as `arch` | 20G disk; plus the `install_gui_arch.yml` playbook (GNOME, GDM autologin, chromium) |
+| `arch_btrfs_gui` | as `arch_btrfs` | 20G disk; plus the same playbook |
 
 `just templates` lists them.
 
-**Checksums.** The ISO templates pin a point-release ISO with a `sha256:` sum. `ubuntu2404_aws` downloads the rolling `https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img`, which Canonical republishes in place, so a pinned sum goes stale (it did on 2026-11-16). Its `iso_checksum` is `file:https://cloud-images.ubuntu.com/noble/current/SHA256SUMS`: packer fetches Canonical's sums file and takes the line for the downloaded file's name. Each build gets the newest image, still verified (over HTTPS; the `SHA256SUMS.gpg` signature is not checked). `just check` (`check_rolling_url_checksum`) fails any template whose `iso_url` contains `/current/` and whose `iso_checksum` does not start with `file:`; a URL without `/current/` may pin any sum.
+**Checksums.** The ISO templates pin a point-release ISO with a `sha256:` sum. `ubuntu2404_aws` downloads the rolling `https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img`, which Canonical republishes in place, so a pinned sum goes stale (it did on 2026-11-16). Its `iso_checksum` is `file:https://cloud-images.ubuntu.com/noble/current/SHA256SUMS`: packer fetches Canonical's sums file and takes the line for the downloaded file's name. Each build gets the newest image, still verified (over HTTPS; the `SHA256SUMS.gpg` signature is not checked). `just check` (`check_rolling_url_checksum`) fails any template whose `iso_url` contains `/current/` or `/latest/` and whose `iso_checksum` does not start with `file:`; any other URL may pin any sum.
 
 ## UEFI
 
@@ -58,11 +62,45 @@ Every image ends clean for cloud-init, so each clone takes its identity at first
 
 ## Network (netplan)
 
-- **`files/99-wildcard.yaml`** is the one netplan file for all seven templates: `all-en` matches `en*`, `dhcp4: true`, `dhcp-identifier: mac`, `dhcp4-overrides: {use-domains: true}` (the guest takes the DHCP search domain, so one-word names resolve). Each template takes it with a `provisioner "file"` (source `${path.root}/../../files/99-wildcard.yaml`) and `sudo install -m 0600` to `/etc/netplan/99-wildcard.yaml` in its network shell provisioner. No template carries its own copy, and no `user-data.tpl` writes a netplan inline.
+- **`files/99-wildcard.yaml`** is the one netplan file for all seven Ubuntu templates: `all-en` matches `en*`, `dhcp4: true`, `dhcp-identifier: mac`, `dhcp4-overrides: {use-domains: true}` (the guest takes the DHCP search domain, so one-word names resolve). Each template takes it with a `provisioner "file"` (source `${path.root}/../../files/99-wildcard.yaml`) and `sudo install -m 0600` to `/etc/netplan/99-wildcard.yaml` in its network shell provisioner. No template carries its own copy, and no `user-data.tpl` writes a netplan inline.
 - **Why the wildcard.** packer attaches the NIC to `pcie.0` (`ens3`), libvirt puts it behind a pcie-root-port (`enp1s0`), so a config naming one interface is dead on the other host.
 - **Why `dhcp-identifier: mac`.** networkd's default DHCP client id derives from the machine-id; clones of one image would otherwise ask for the same lease. The MAC differs per clone.
 - **`ubuntu2404_aws`** is not given the netplan during the build: cloud-init's own DHCP config keeps the build VM reachable, and the template's first provisioner removes `50-cloud-init.yaml` and installs the wildcard for the clone's first boot.
 - `just check` fails if `files/99-wildcard.yaml` is missing or lacks `dhcp-identifier: mac`, if a template dir holds any `*.yaml`/`*.yml`, if a `user-data.tpl` writes a netplan (an uncommented `path: /etc/netplan...` or `ethernets:`), or if a template does not take the shared file or install it with `install -m 0600` to `/etc/netplan/99-wildcard.yaml`.
+
+## Arch (`arch*`)
+
+The UEFI, clean-first-boot, /tmp and network sections above give the reasons in full, for Ubuntu. This is what the Arch templates do instead. vmtool uses the images the same way: the `packer` login, `rotate_bot.yml` at create, `--disk-size`, reboot.
+
+**The install route.** Nothing is typed. The official ISO's live system runs cloud-init and sshd by itself, and cloud-init reads a CD labelled `cidata` that packer makes from `http/user-data` and `http/meta-data` (`cd_files`, `cd_label`). That user-data only makes the `packer` login. Packer then:
+
+1. logs in to the live system and runs `files/arch-install.sh` with `ROOT_FS=ext4` or `btrfs` (all that differs between the two). It refuses to run where `/run/archiso` is missing, since it wipes `/dev/vda`;
+2. reboots, and fails at once if `/run/archiso` still exists (the installed system did not boot);
+3. installs the shared files, enables cloud-init, runs the desktop playbook on `*_gui`, and resets the image.
+
+**What differs from Ubuntu, and why.**
+
+- **Rolling.** An image is a snapshot of its build day. There is no `26.04` to stay on.
+- **Network.** `files/99-wildcard.network`, one systemd-networkd file with the same meaning as `99-wildcard.yaml` (`en*`, DHCPv4, client id from the MAC, the DHCP search domain). netplan would be an extra package to write that one file. A drop-in makes `systemd-networkd-wait-online` wait for `--any` card.
+- **initramfs without `autodetect`.** That hook keeps only the build VM's drivers, and a clone runs on other virtual hardware.
+- **pacman's keyring.** `/etc/pacman.d/gnupg` holds a private signing key that clones must not share, so the image ships without it and `files/pacman-init.service` makes one at the clone's first boot, before sshd.
+- **machine-id.** The last line empties `/etc/machine-id` instead of `cloud-init clean --machine-id`, which writes `uninitialized`. systemd takes that for a first boot and applies the distro's unit presets, and Arch's preset is `disable *`: sshd and cloud-init would be turned off. An empty file still takes the id from the VM's UUID.
+- **cloud-init's wait is bounded** (`timeout 60`): cloud-init is only enabled during the build and does not run on the build VM, so `status --wait` would never return. The build log shows it stopped by signal 15; that is expected.
+- **`/etc/hosts`.** Arch's cloud-init puts the VM's name on a `127.0.0.1` line, not `127.0.1.1`.
+- **One mirror**, `https://geo.mirror.pkgbuild.com`, which redirects to a near one.
+
+**On an image more than a few days old run a full `pacman -Syu` (and reboot) before installing anything; never `pacman -Sy <package>`.** The mirrors keep only the newest version of a package, so installing from old package lists gives 404s, and installing from new lists without upgrading the rest is a partial upgrade, which Arch does not support. `vm_upgrade.yml` does the full upgrade.
+
+**Rebuild routine.** Monthly, or when an install fails on a missing package version:
+
+1. take the newest ISO's version and `sha256` from <https://archlinux.org/releng/releases/json/>;
+2. set `iso_url` (the dated URL on `archive.archlinux.org`, which keeps old ISOs; the mirrors keep about three) and `iso_checksum` in all four `arch*` templates;
+3. `just check`, then `just generate <template>` for each;
+4. clone each image and test it: login, reboot, disk size, and the desktop on `*_gui`.
+
+A rebuild with the same ISO also gives current packages: the script installs from the mirror, not from the ISO.
+
+`just check` (the `check_arch_*` functions) pins all of this: no `boot_command`, the CD, the dated ISO and its sum, the script and its package list, the `/run/archiso` guard after the install, the shared files, the desktop playbook on `*_gui`, and the last provisioner line by line.
 
 ## Commands
 
@@ -91,7 +129,7 @@ vmtool finds the image through `image_dir` in `config.yml`: set `image_dir` to t
 
 ```
 justfile                         # recipes: generate, validate, check, clean, ...
-qemu_images/<template>/          # ubuntu2404*, ubuntu2604* (see table above)
+qemu_images/<template>/          # ubuntu2404*, ubuntu2604*, arch* (see table above)
   template.pkr.hcl               # Packer QEMU builder config
   .gitignore                     # ignores http/user-data
   http/
@@ -101,7 +139,10 @@ qemu_images/<template>/          # ubuntu2404*, ubuntu2604* (see table above)
 files/                           # shared by every template
   00-vmtool-tmp.conf             # tmpfiles.d rule installed to /etc/tmpfiles.d/ (/tmp emptied at boot, 30d)
   99-vmtool.cfg                  # cloud-init config installed to /etc/cloud/cloud.cfg.d/
-  99-wildcard.yaml               # netplan config installed to /etc/netplan/ (mode 0600)
+  99-wildcard.yaml               # netplan config installed to /etc/netplan/ (mode 0600); ubuntu*
+  99-wildcard.network            # the same for systemd-networkd, installed to /etc/systemd/network/; arch*
+  arch-install.sh                # installs Arch from the live ISO; arch*
+  pacman-init.service            # makes the pacman keyring at a clone's first boot; arch*
 keys/                            # SSH keys added to authorized_keys (gitignored)
 output/                          # packer build output, qcow2 files (gitignored)
 ```
@@ -123,4 +164,10 @@ Set in `justfile`, exported as `PKR_VAR_*` for Packer:
 1. Create `qemu_images/<distro>/` mirroring an existing template (e.g. `ubuntu2604`), including its `.gitignore`
 2. Update ISO url/checksum in `template.pkr.hcl` (a pinned URL takes `sha256:<hex>`; a rolling `/current/` URL takes `file:<url of its SHA256SUMS>`, which `just check` enforces)
 3. Adjust boot commands if distro installer differs
-4. `just validate <distro>` and `just check`; no script change is needed, templates are picked up by directory name
+4. `just validate <distro>` and `just check`; a new release of a known family needs no script change, templates are picked up by directory name
+
+A template's family is what its name starts with: `ubuntu*`, `arch*`, `omarchy*`. `just check` runs that family's list of shape checks and fails any other name. A new family needs:
+
+- its own list in the `check` recipe (`<family>_checks` and a line in the `case`). Reuse the checks that hold as they are and write new ones for the rest; do not loosen an existing family's;
+- a reset playbook in `../ansible/playbooks/` with the last provisioner's commands, and its name in `resetPlaybookFor` (`../scripts/image_reset_test.go`);
+- its names in `setup_bot.yml` and `rotate_bot.yml` (ssh unit, GDM, default group) and its upgrade in `vm_upgrade.yml`.

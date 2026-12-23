@@ -1,0 +1,16 @@
+# systemd-networkd config installed to /etc/systemd/network/ by the arch*
+# templates; the Arch counterpart of 99-wildcard.yaml. It names no interface:
+# the card is ens3 under packer and enp1s0 under libvirt.
+#
+# ClientIdentifier=mac: the lease follows the card, not the machine-id.
+# UseDomains=yes: take the search domain a vmtool network's DHCP sends, so a
+# one-word name (n2) resolves as n2.<network>.test.
+[Match]
+Name=en*
+
+[Network]
+DHCP=ipv4
+
+[DHCPv4]
+ClientIdentifier=mac
+UseDomains=yes

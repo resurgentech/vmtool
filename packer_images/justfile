@@ -180,18 +180,18 @@ check:
             || fail "$1" "does not install it to /etc/netplan/99-wildcard.yaml with mode 0600"
     }
 
-    # C15: a rolling image URL (/current/) is republished in place, so a pinned
-    # checksum goes stale. Such a template must read its sum from a file
-    # (packer's file:<url> form). A URL without /current/ may pin any sum.
+    # C15: a rolling image URL (/current/ or /latest/) is republished in place,
+    # so a pinned checksum goes stale. Such a template must read its sum from a
+    # file (packer's file:<url> form). Any other URL may pin any sum.
     check_rolling_url_checksum() {
         local f="{{ images }}/$1/template.pkr.hcl" sum
-        grep -Eq '^[[:space:]]*iso_url[[:space:]]*=[[:space:]]*"[^"]*/current/' "$f" || return 0
+        grep -Eq '^[[:space:]]*iso_url[[:space:]]*=[[:space:]]*"[^"]*/(current|latest)/' "$f" || return 0
         while IFS= read -r sum; do
             [[ "$sum" == file:* ]] \
-                || fail "$1" "rolling iso_url (/current/) needs a file: checksum, not a pinned value"
+                || fail "$1" "rolling iso_url (/current/ or /latest/) needs a file: checksum, not a pinned value"
         done < <(sed -nE 's/^[[:space:]]*iso_checksum[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$f")
         grep -Eq '^[[:space:]]*iso_checksum[[:space:]]*=' "$f" \
-            || fail "$1" "rolling iso_url (/current/) needs a file: checksum, not a pinned value"
+            || fail "$1" "rolling iso_url (/current/ or /latest/) needs a file: checksum, not a pinned value"
     }
 
     # I1: /tmp stays on disk (26.04's systemd would mount it as a tmpfs) and is
@@ -328,11 +328,156 @@ check:
     }
     check_update_clone
 
-    shape_checks=(check_efi_boot check_fallback_loader check_clean_for_cloud_init check_no_installer_hosts_line check_vmtool_cfg check_cloud_init_not_disabled check_netplan_shared check_rolling_url_checksum check_tmp_on_disk)
+    # --- Arch (arch*) -----------------------------------------------------
+    arch_tpl() { printf '%s' "{{ images }}/$1/template.pkr.hcl"; }
+
+    # want FILE-LABEL TEXT LINE...: every LINE is in TEXT, literally.
+    want() {
+        local who="$1" text="$2" line
+        shift 2
+        for line in "$@"; do
+            [[ "$text" == *"$line"* ]] || fail "$who" "lacks: $line"
+        done
+    }
+
+    # The live ISO makes the packer login from a cidata CD, so nothing is typed
+    # and nothing runs from kernel arguments. The CD's user-data only makes that
+    # user: the installed system sees the same CD.
+    check_arch_live_login() {
+        local f u="{{ images }}/$1/http/user-data.tpl"
+        f="$(arch_tpl "$1")"
+        ! grep -Eq '^[[:space:]]*boot_command' "$f" 2>/dev/null \
+            || fail "$1" "types a boot_command"
+        grep -Eq '^[[:space:]]*cd_files[[:space:]]*=[[:space:]]*\["\./http/user-data", "\./http/meta-data"\]' "$f" 2>/dev/null \
+            || fail "$1" "does not put http/user-data and http/meta-data on a CD (cd_files)"
+        grep -Eq '^[[:space:]]*cd_label[[:space:]]*=[[:space:]]*"cidata"' "$f" 2>/dev/null \
+            || fail "$1" "the CD's label is not cidata"
+        [[ -f "$u" ]] || { fail "$1" "http/user-data.tpl is missing"; return; }
+        ! grep -Eq '^(runcmd|bootcmd|packages|write_files|package_update|package_upgrade):' "$u" \
+            || fail "$1" "user-data.tpl does more than make the login"
+    }
+
+    # The ISO is pinned: a dated archive.archlinux.org URL (the mirrors keep
+    # about three ISOs) with its own sha256.
+    check_arch_iso_pinned() {
+        local f
+        f="$(arch_tpl "$1")"
+        grep -Eq '^[[:space:]]*iso_url[[:space:]]*=[[:space:]]*"https://archive\.archlinux\.org/iso/([0-9]{4}\.[0-9]{2}\.[0-9]{2})/archlinux-\1-x86_64\.iso"' "$f" 2>/dev/null \
+            || fail "$1" "iso_url is not a dated ISO on archive.archlinux.org"
+        grep -Eq '^[[:space:]]*iso_checksum[[:space:]]*=[[:space:]]*"sha256:[0-9a-f]{64}"' "$f" 2>/dev/null \
+            || fail "$1" "iso_checksum is not a pinned sha256"
+    }
+
+    # One shared install script, with the root filesystem the name says, and a
+    # guard after the reboot that the build is on the installed system.
+    check_arch_install() {
+        local f text fs=ext4 install guard
+        f="$(arch_tpl "$1")"
+        [[ "$1" != *btrfs* ]] || fs=btrfs
+        text="$(cat "$f" 2>/dev/null)"
+        want "$1" "$text" '../../files/arch-install.sh' "ROOT_FS=$fs" 'expect_disconnect = true' \
+            'if [ -e /run/archiso ]; then echo' '../../files/99-wildcard.network' '../../files/pacman-init.service'
+        install="${text%%ROOT_FS=*}"
+        guard="${text%%if \[ -e /run/archiso*}"
+        (( ${#install} < ${#guard} )) \
+            || fail "$1" "the /run/archiso guard is not after the install"
+    }
+
+    # What the installed system gets after the reboot.
+    check_arch_installed_files() {
+        want "$1" "$(cat "$(arch_tpl "$1")" 2>/dev/null)" \
+            '"sudo install -m 0644 /tmp/99-vmtool.cfg /etc/cloud/cloud.cfg.d/99-vmtool.cfg",' \
+            '"sudo install -m 0644 /tmp/pacman-init.service /etc/systemd/system/pacman-init.service",' \
+            '"sudo systemctl enable cloud-init-local.service cloud-init-main.service cloud-init-network.service cloud-config.service cloud-final.service pacman-init.service",'
+        grep -q -- 'systemd-networkd-wait-online --any' "$(arch_tpl "$1")" 2>/dev/null \
+            || fail "$1" "wait-online waits for every interface (no --any)"
+    }
+
+    # The last provisioner, whole and in order. The very last line empties
+    # /etc/machine-id: "uninitialized" (cloud-init clean --machine-id) is a first
+    # boot to systemd, which then applies Arch's presets and turns units off.
+    check_arch_last_provisioner() {
+        local last got wanted
+        last="$(last_provisioner "$(arch_tpl "$1")" 2>/dev/null)"
+        [[ "$last" =~ ^[[:space:]]*provisioner[[:space:]]+\"shell\" ]] \
+            || { fail "$1" "last provisioner is not a shell provisioner"; return; }
+        got="$(printf '%s' "$last" | grep -E '^[[:space:]]*"' | sed -E 's/^[[:space:]]*"//; s/",$//')"
+        wanted="$(cat <<'EOF'
+    sudo timeout 60 cloud-init status --wait || true
+    sudo grub-mkconfig -o /boot/grub/grub.cfg
+    if ! sudo test -e /boot/efi/EFI/BOOT/BOOTX64.EFI; then sudo grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram; fi
+    sudo systemctl mask tmp.mount
+    sudo find /var/cache/pacman/pkg -mindepth 1 -delete
+    sudo rm -rf /etc/pacman.d/gnupg
+    sudo rm -f /root/.bash_history
+    sudo sed -i '/^127[.]0[.]1[.]1[[:space:]]/d' /etc/hosts
+    sudo cloud-init clean --logs
+    sudo truncate -s 0 /etc/machine-id
+    EOF
+    )"
+        wanted="$(printf '%s' "$wanted" | sed 's/^    //')"
+        [[ "$got" == "$wanted" ]] \
+            || fail "$1" "last provisioner is not the reset, in order: $(diff <(printf '%s\n' "$wanted") <(printf '%s\n' "$got") | grep '^[<>]' | head -n 4 | tr '\n' ' ')"
+    }
+
+    # arch*_gui: the twin's template plus the Arch desktop playbook.
+    check_arch_gui_playbook() {
+        [[ "$1" == *_gui ]] || return 0
+        local text
+        text="$(cat "$(arch_tpl "$1")" 2>/dev/null)"
+        want "$1" "$text" 'provisioner "ansible"' \
+            'playbook_file = "${path.root}/../../../ansible/playbooks/install_gui_arch.yml"' 'disk_size        = "20G"'
+    }
+
+    # The shared Arch files, checked once.
+    check_arch_files() {
+        local d="{{ root }}/files" s
+        if [[ -f "$d/arch-install.sh" ]]; then
+            s="$(grep -Ev '^[[:space:]]*#' "$d/arch-install.sh")"
+            bash -n "$d/arch-install.sh" || shape_failures+=("files/arch-install.sh does not parse")
+            want files/arch-install.sh "$s" '[[ -d /run/archiso ]] || die' 'archlinux-keyring' \
+                'https://geo.mirror.pkgbuild.com/$repo/os/$arch' '/boot/efi' 'mkfs.fat -F 32' 'mkfs.ext4' 'mkfs.btrfs' \
+                'grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=arch' \
+                'grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram' \
+                's/ autodetect / /' 'mkinitcpio -P' 'en_US.UTF-8' '/etc/sudoers.d/' 'wheel' \
+                'systemd-networkd' 'systemd-resolved' 'sshd' 'network: {config: disabled}'
+            for p in base linux grub efibootmgr dosfstools e2fsprogs btrfs-progs openssh sudo python cloud-init cloud-guest-utils qemu-guest-agent tmux rsync curl wget git vim less man-db; do
+                grep -Eq "(^|[[:space:](])$p([[:space:])]|\$)" <<<"$s" \
+                    || shape_failures+=("files/arch-install.sh does not install $p")
+            done
+            ! grep -Eq 'mkswap|swapon|subvolume' <<<"$s" \
+                || shape_failures+=("files/arch-install.sh makes swap or a subvolume")
+        else
+            shape_failures+=("files/arch-install.sh is missing")
+        fi
+        if [[ -f "$d/99-wildcard.network" ]]; then
+            want files/99-wildcard.network "$(cat "$d/99-wildcard.network")" 'Name=en*' 'DHCP=ipv4' 'ClientIdentifier=mac' 'UseDomains=yes'
+        else
+            shape_failures+=("files/99-wildcard.network is missing")
+        fi
+        if [[ -f "$d/pacman-init.service" ]]; then
+            want files/pacman-init.service "$(cat "$d/pacman-init.service")" 'ConditionPathExists=!/etc/pacman.d/gnupg' \
+                'Before=sshd.service' 'pacman-key --init' 'pacman-key --populate' 'WantedBy=multi-user.target'
+        else
+            shape_failures+=("files/pacman-init.service is missing")
+        fi
+    }
+    check_arch_files
+
+    # A template's family is what its name starts with; each has its own list.
+    ubuntu_checks=(check_efi_boot check_fallback_loader check_clean_for_cloud_init check_no_installer_hosts_line check_vmtool_cfg check_cloud_init_not_disabled check_netplan_shared check_rolling_url_checksum check_tmp_on_disk)
+    arch_checks=(check_efi_boot check_vmtool_cfg check_cloud_init_not_disabled check_rolling_url_checksum check_tmp_on_disk check_arch_live_login check_arch_iso_pinned check_arch_install check_arch_installed_files check_arch_gui_playbook check_arch_last_provisioner)
+    omarchy_checks=(check_efi_boot check_vmtool_cfg check_cloud_init_not_disabled check_rolling_url_checksum)
 
     for dir in "{{ images }}"/*/; do
         t="$(basename "$dir")"
-        for c in "${shape_checks[@]}"; do "$c" "$t"; done
+        case "$t" in
+            ubuntu*) checks=("${ubuntu_checks[@]}") ;;
+            arch*) checks=("${arch_checks[@]}") ;;
+            omarchy*) checks=("${omarchy_checks[@]}") ;;
+            *) fail "$t" "is of no known family (ubuntu*, arch*, omarchy*)"; continue ;;
+        esac
+        for c in "${checks[@]}"; do "$c" "$t"; done
     done
     if (( ${#shape_failures[@]} )); then
         printf 'check: shape: %s\n' "${shape_failures[@]}" >&2

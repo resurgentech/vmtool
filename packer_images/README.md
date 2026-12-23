@@ -11,7 +11,8 @@ Otherwise it copies the image to `$VMTOOL_IMAGE_DIR`
 (default `<repo>/images/`); vmtool finds it through `image_dir` in
 `config.yml`, so set `image_dir` to the same folder. One template per directory in
 `qemu_images/`: `ubuntu2404`, `ubuntu2404_gui`, `ubuntu2404_aws`,
-`ubuntu2604`, `ubuntu2604_btrfs`, `ubuntu2604_btrfs_gui`, `ubuntu2604_gui` (`just templates` lists them).
+`ubuntu2604`, `ubuntu2604_btrfs`, `ubuntu2604_btrfs_gui`, `ubuntu2604_gui`,
+`arch`, `arch_btrfs`, `arch_gui`, `arch_btrfs_gui` (`just templates` lists them).
 
 ```bash
 just generate ubuntu2604        # build + copy to image_dir (needs KVM, ~3 GB ISO download; no sudo)
@@ -19,5 +20,10 @@ just update ubuntu2604 [host]   # smoke-boot a throwaway clone <host>/ubuntu2604
 just validate ubuntu2604        # offline packer validate, no build
 just check                      # shape checks + validate every template
 ```
+
+The `arch*` images are snapshots of a rolling release: on one more than a few
+days old run a full `pacman -Syu` (and reboot) before installing anything,
+never `pacman -Sy <package>`, and rebuild monthly ([CLAUDE.md](CLAUDE.md),
+"Arch").
 
 See [CLAUDE.md](CLAUDE.md) for the pipeline, layout and variables.
