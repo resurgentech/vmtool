@@ -3346,3 +3346,12 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - This runs in the client; no spec, daemon or deploy change.
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
+
+
+## 2026-12-23 — AO5 fix: find the partition under a real encrypted root
+
+- The first version asked `lsblk` for the mapping's `PKNAME`, which the real tool leaves empty, and for the disk of a partition that holds a mapping, where its rows come in another order. The test's stub answered neither the way `lsblk` does, so the tests passed and the first Omarchy clone failed. Partition and disk now come from `lsblk -s`, and the stub answers as the real tool.
+- The reboot message goes to stdout, on its own line in ansible's output. README: at the next boot the mapping and the filesystem grow by themselves.
+- Checked on an Omarchy clone: `create --disk-size 60` fills the disk; `resize-disk` while running grows the partition and says to reboot; after the reboot the filesystem is full size.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.

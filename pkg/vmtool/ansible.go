@@ -157,12 +157,15 @@ func ansibleEnv(t Tunnel) []string {
 // filesystem) it fails with a message rather than guessing.
 //
 // When the source is an encrypted mapping (lsblk TYPE crypt) the partition is
-// the one under it. Growing the mapping needs its passphrase, so this never
+// the one under it and the disk the one under that: lines 2 and 3 of `lsblk -s`
+// (PKNAME is empty for a mapping asked for by name, and its rows are out of
+// order for a partition that holds one). Growing the mapping needs its passphrase, so this never
 // tries: after growpart it compares the mapping's length plus its data offset
 // (`dmsetup table`, 512-byte sectors) with the partition's size. A mapping that
 // fills the partition, but for less than one 4096-byte sector, gets the
 // filesystem step; a smaller one fails with a line that says to reboot, since
-// the next unlock maps the whole partition.
+// the next unlock maps the whole partition. Those lines go to stdout: ansible
+// prints stderr right after it, on growpart's line.
 //
 // growpart's output is always printed. Exit 1 with NOCHANGE in the output
 // means the partition is already full size (cloud-init got there first) and is
@@ -176,9 +179,10 @@ const growDiskCommand = `src=$(findmnt -n -o SOURCE /); src=${src%%\[*}; part=${
 	`sb=${VMTOOL_SYSBLOCK:-/sys/class/block}; ` +
 	`dev=$src; crypt=; ` +
 	`if [ ! -e "$sb/$part/partition" ] && [ "$(lsblk -dno TYPE "$src" 2>/dev/null)" = crypt ]; then ` +
-	`crypt=$src; part=$(lsblk -dno PKNAME "$src" 2>/dev/null); dev=/dev/$part; fi; ` +
+	`crypt=$src; up=$(lsblk -nrso NAME "$src" 2>/dev/null); ` +
+	`part=$(printf '%s\n' "$up" | sed -n 2p); disk=$(printf '%s\n' "$up" | sed -n 3p); dev=/dev/$part; ` +
+	`else disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n 1); fi; ` +
 	`num=$(cat "$sb/$part/partition" 2>/dev/null); ` +
-	`disk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n 1); ` +
 	`if [ -z "$part" ] || [ -z "$num" ] || [ -z "$disk" ]; then ` +
 	`echo "vmtool grow: cannot find root partition (findmnt source: '$src')" >&2; exit 1; fi; ` +
 	`out=$(growpart "/dev/$disk" "$num" 2>&1); rc=$?; printf '%s\n' "$out"; ` +
@@ -187,9 +191,9 @@ const growDiskCommand = `src=$(findmnt -n -o SOURCE /); src=${src%%\[*}; part=${
 	`if [ -n "$crypt" ]; then ` +
 	`size=$(cat "$sb/$part/size" 2>/dev/null); set -- $(dmsetup table "$crypt" 2>/dev/null); ` +
 	`if [ -z "$size" ] || [ "$3" != crypt ] || [ -z "$8" ]; then ` +
-	`echo "vmtool grow: cannot read the size of the encrypted mapping $crypt" >&2; exit 1; fi; ` +
+	`echo "vmtool grow: cannot read the size of the encrypted mapping $crypt"; exit 1; fi; ` +
 	`if [ $((size - $8 - $2)) -ge 8 ]; then ` +
-	`echo "vmtool grow: the partition $dev is grown; the encrypted mapping on it ($crypt) fills it at the next boot: reboot the VM" >&2; exit 1; fi; fi; ` +
+	`echo "vmtool grow: the partition $dev is grown; the encrypted mapping on it ($crypt) fills it at the next boot: reboot the VM"; exit 1; fi; fi; ` +
 	`case "$(findmnt -n -o FSTYPE /)" in ` +
 	`btrfs) btrfs filesystem resize max / ;; ` +
 	`*) resize2fs "$src" ;; esac`

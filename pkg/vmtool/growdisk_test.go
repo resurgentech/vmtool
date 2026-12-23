@@ -199,7 +199,9 @@ func TestGrowDiskCommandUnresolvableRootFailsClearly(t *testing.T) {
 // newCryptEnv is a guest whose / is a LUKS mapping, /dev/mapper/root, on
 // <disk><num>: lsblk answers for the mapping and for the partition, sysfs gives
 // the partition's size and dmsetup the mapping's length and data offset, all in
-// 512-byte sectors. parent is what the mapping sits on.
+// 512-byte sectors. parent is what the mapping sits on. As in the real tool,
+// PKNAME is empty for the mapping itself, and for a partition under a mapping
+// the mapping's row comes first; the -s listing has the device, then its parents.
 func newCryptEnv(t *testing.T, fstype, parent, partSize, table string) *growEnv {
 	t.Helper()
 	e := newGrowEnv(t, "/dev/mapper/root[/@]", fstype, "", "vda2", "2")
@@ -207,8 +209,9 @@ func newCryptEnv(t *testing.T, fstype, parent, partSize, table string) *growEnv 
 		"lsblk": `echo "lsblk $*" >> "` + e.dir + `/log"
 case "$*" in
 *TYPE*/dev/mapper/root) echo crypt;;
-*PKNAME*/dev/mapper/root) echo ` + parent + `;;
-*PKNAME*/dev/vda2) echo vda; echo vda2;;
+"-nrso NAME /dev/mapper/root") echo root; echo ` + parent + `; echo vda;;
+*PKNAME*/dev/mapper/root) echo;;
+*PKNAME*/dev/vda2) echo vda2; echo vda;;
 esac`,
 		"dmsetup":    `echo "dmsetup $*" >> "` + e.dir + `/log"; cat "` + e.dir + `/table"`,
 		"cryptsetup": `echo "cryptsetup $*" >> "` + e.dir + `/log"`,

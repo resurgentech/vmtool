@@ -1878,8 +1878,8 @@ alone; it breaks when the VM is customised.
    mapping while the VM runs. `resize-disk` (and create's grow step, if the
    image did not grow itself at first boot) then fails with `vmtool grow: the
    partition ... is grown; ... reboot the VM`: the disk is already the new size,
-   the next boot maps all of it, and running the resize again after that grows
-   the filesystem if cloud-init has not.
+   and at the next boot the mapping fills it and cloud-init grows the
+   filesystem.
 8. **Boots with a fresh NVRAM.** Every clone gets new, empty UEFI variables, so
    only the removable loader boots: `/boot/efi/EFI/BOOT/BOOTX64.EFI` (the
    images install it with `grub-install --removable` when it is missing), and
