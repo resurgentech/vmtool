@@ -1908,7 +1908,7 @@ alone; it breaks when the VM is customised.
 4. Reset the guest as the last thing: the optional reset playbook
    (below) runs the reset commands and powers the VM off, so wait for it to be
    shut off; or run the same commands by hand (what the images' last
-   provisioner does: the GRUB and EFI loader steps, `apt-get clean`, delete
+   provisioner does, on Ubuntu: the GRUB and EFI loader steps, `apt-get clean`, delete
    root's history and the `127.0.1.1` line, `cloud-init clean --machine-id
    --logs`), then `vmtool stop hv1/build1` and wait for it to be shut off. Do
    not boot it again.
@@ -1940,6 +1940,18 @@ ansible/playbooks/image_reset.yml`; wait until `vmtool info hv1/build1` shows
 it shut off, then `vmtool templates save`. Never give it to `create
 --playbook`: create reboots the guest after a create-time playbook, and the
 reboot gives the disk an identity back. It does not fix items 2 or 9.
+
+On an Arch build VM run `ansible/playbooks/image_reset_arch.yml` instead, the
+same way. It matches the `arch*` templates: `grub-mkconfig`, the same loader
+guard and `tmp.mount` mask, an empty pacman package cache, no pacman keyring
+(it holds a private key; `pacman-init.service` makes a new one at first boot),
+root's history, the `127.0.1.1` line, `cloud-init clean --logs`, and last an
+empty `/etc/machine-id` (empty, not `uninitialized`, which would make systemd
+apply Arch's unit presets). Neither reset playbook is for Omarchy.
+`setup_bot.yml`, `rotate_bot.yml` and `vm_upgrade.yml` work on both families;
+`install_gui.yml` is Ubuntu's desktop and `install_gui_arch.yml` Arch's.
+`commission.yml`, `install_minimal_gui.yml` and `prep_machine.yml` are Ubuntu
+only.
 
 ### Rolling out thin pools
 

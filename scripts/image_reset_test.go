@@ -76,21 +76,98 @@ func packerResetCommands(t *testing.T, path string) []string {
 	return nil
 }
 
-// TestImageResetMatchesEveryTemplate: the playbook's commands (all tasks but
-// the shutdown) are the template provisioner's, line by line, in every
-// packer_images template.
+// lastProvisionerCommands returns every inline line of a template's last
+// provisioner, HCL quoting undone and "sudo " dropped. Unlike
+// packerResetCommands it does not stop at "cloud-init clean": an Arch
+// template empties /etc/machine-id after it.
+func lastProvisionerCommands(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "}") && len(out) > 0 {
+			break
+		}
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "provisioner \"") {
+			out = nil
+			continue
+		}
+		if !strings.HasPrefix(line, `"`) {
+			continue
+		}
+		line = strings.TrimSuffix(strings.TrimPrefix(line, `"`), `",`)
+		line = strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(line)
+		out = append(out, strings.ReplaceAll(line, "sudo ", ""))
+	}
+	return out
+}
+
+// resetPlaybookFor names the reset playbook a template's last provisioner
+// must match, by the family its name starts with. An empty playbook with ok
+// means the family has none (omarchy's own reseal script does the work).
+func resetPlaybookFor(template string) (playbook string, ok bool) {
+	switch {
+	case strings.HasPrefix(template, "ubuntu"):
+		return imageResetPath, true
+	case strings.HasPrefix(template, "arch"):
+		return imageResetArchPath, true
+	case strings.HasPrefix(template, "omarchy"):
+		return "", true
+	}
+	return "", false
+}
+
+func TestResetPlaybookForEachFamily(t *testing.T) {
+	for name, want := range map[string]string{
+		"ubuntu2604": imageResetPath, "ubuntu2404_aws": imageResetPath,
+		"arch": imageResetArchPath, "arch_btrfs_gui": imageResetArchPath,
+		"omarchy": "",
+	} {
+		if got, ok := resetPlaybookFor(name); !ok || got != want {
+			t.Errorf("%s: got %q, %v; want %q", name, got, ok, want)
+		}
+	}
+	if _, ok := resetPlaybookFor("debian13"); ok {
+		t.Error("a name of no known family must be refused")
+	}
+}
+
+// TestImageResetMatchesEveryTemplate: the family's reset playbook's commands
+// (all tasks but the shutdown) are the template provisioner's, line by line,
+// in every packer_images template.
 func TestImageResetMatchesEveryTemplate(t *testing.T) {
-	tasks := imageResetTasks(t)
-	var got []string
-	for _, tk := range tasks[:len(tasks)-1] {
-		got = append(got, cmdText(tk))
+	playbook := map[string][]string{}
+	for _, tk := range imageResetTasks(t) {
+		playbook[imageResetPath] = append(playbook[imageResetPath], cmdText(tk))
+	}
+	for _, m := range playTasks(t, imageResetArchPath) {
+		playbook[imageResetArchPath] = append(playbook[imageResetArchPath], cmdText(botTask{body: m}))
 	}
 	files, err := filepath.Glob("../packer_images/qemu_images/*/template.pkr.hcl")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no templates found: %v", err)
 	}
 	for _, f := range files {
-		want := packerResetCommands(t, f)
+		name := filepath.Base(filepath.Dir(f))
+		path, ok := resetPlaybookFor(name)
+		if !ok {
+			t.Errorf("%s: template name is of no known family (ubuntu*, arch*, omarchy*)", f)
+			continue
+		}
+		if path == "" {
+			continue
+		}
+		got := playbook[path][:len(playbook[path])-1]
+		var want []string
+		if path == imageResetPath {
+			want = packerResetCommands(t, f)
+		} else {
+			want = lastProvisionerCommands(t, f)
+		}
 		if len(got) != len(want) {
 			t.Errorf("%s: playbook has %d commands, template %d", f, len(got), len(want))
 			continue

@@ -1,0 +1,102 @@
+---
+# The Arch counterpart of install_gui.yml: GNOME, Chromium, and the packer
+# user logged in at boot. rotate_bot.yml and setup_bot.yml move the autologin
+# to bot.
+- name: Install GNOME on Arch with packer user autologin
+  hosts: all
+  become: true
+
+  tasks:
+    # A full upgrade first: installing against refreshed package lists without
+    # one is a partial upgrade, which Arch does not support.
+    - name: Upgrade all packages
+      community.general.pacman:
+        update_cache: true
+        upgrade: true
+
+    - name: Install GNOME and Chromium
+      community.general.pacman:
+        name:
+          - gnome
+          - chromium
+        state: present
+
+    - name: Configure GDM autologin for packer user
+      copy:
+        dest: /etc/gdm/custom.conf
+        mode: "0644"
+        content: |
+          [daemon]
+          AutomaticLoginEnable=True
+          AutomaticLogin=packer
+
+    - name: Enable GDM
+      systemd:
+        name: gdm
+        enabled: true
+
+    - name: Set DISPLAY globally
+      lineinfile:
+        path: /etc/environment
+        regexp: '^DISPLAY='
+        line: 'DISPLAY=:0'
+        create: true
+        mode: "0644"
+
+    - name: Ensure networkd-wait-online override directory exists
+      file:
+        path: /etc/systemd/system/systemd-networkd-wait-online.service.d
+        state: directory
+        mode: '0755'
+
+    - name: Add override configuration for systemd-networkd-wait-online
+      copy:
+        dest: /etc/systemd/system/systemd-networkd-wait-online.service.d/override.conf
+        mode: "0644"
+        content: |
+          [Service]
+          ExecStart=
+          ExecStart=/usr/lib/systemd/systemd-networkd-wait-online --any --timeout=10
+
+    # GNOME suspends an idle machine; a suspended VM answers nobody.
+    - name: Mask the sleep, suspend and hibernate targets
+      systemd:
+        name: "{{ item }}"
+        masked: true
+      loop:
+        - sleep.target
+        - suspend.target
+        - hibernate.target
+        - hybrid-sleep.target
+        - suspend-then-hibernate.target
+
+    # GNOME Shell shows its welcome dialog until this key holds a version at
+    # least as new as the dialog's.
+    - name: Ensure the dconf directories exist
+      file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /etc/dconf/profile
+        - /etc/dconf/db/local.d
+
+    - name: Read the system dconf database for every user
+      copy:
+        dest: /etc/dconf/profile/user
+        mode: "0644"
+        content: |
+          user-db:user
+          system-db:local
+
+    - name: Turn off the GNOME welcome dialog
+      copy:
+        dest: /etc/dconf/db/local.d/00-vmtool
+        mode: "0644"
+        content: |
+          [org/gnome/shell]
+          welcome-dialog-last-shown-version='999'
+
+    - name: Compile the system dconf database
+      command: dconf update
+      changed_when: true

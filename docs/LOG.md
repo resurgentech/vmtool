@@ -3328,3 +3328,12 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
 - Report: `docs/reports/2026-12-13-Q2-create-playbook-waits-for-reboot.md`.
+
+## 2026-12-23 — AO1 The bot, desktop, reset and upgrade playbooks work on an Arch guest
+
+- `setup_bot.yml` and `rotate_bot.yml` choose the ssh unit, GDM's unit and config file, and a new bot's default group by `ansible_facts['os_family']` (`Archlinux`: `sshd`, `gdm`, `/etc/gdm/custom.conf`, `wheel`; otherwise what they used before).
+- New `install_gui_arch.yml` (GNOME, Chromium, packer autologin) and `image_reset_arch.yml` (the `arch*` templates' last provisioner, then power off). `install_gui.yml` and `image_reset.yml` are unchanged.
+- `vm_upgrade.yml`: the apt tasks run on the Debian family, a full `pacman -Syu` and a reboot reminder on Arch.
+- `TestImageResetMatchesEveryTemplate` picks the reset playbook by the template's name (`ubuntu*`, `arch*`; `omarchy*` is skipped, any other name fails).
+- Gate: `just check` green; `ansible-playbook --syntax-check` on the five playbooks; two Ubuntu images' clones set up with this `rotate_bot.yml` passed the acceptance test.
+- Commits: the commit that adds this entry.

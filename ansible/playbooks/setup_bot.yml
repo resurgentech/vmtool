@@ -4,7 +4,7 @@
 # keypair on the control host to vmtool_machines_dir (vmtool always sets
 # it: .machines/<vm>.<host>.vmtool/ for VMs, .machines/<name>/ for metal/alien;
 # run by hand without it: .machines/<inventory_hostname>/), then disables
-# SSH password login, moves GUI autologin (gdm3/lightdm) to bot, and
+# SSH password login, moves GUI autologin (GDM/lightdm) to bot, and
 # deletes packer.
 #
 # With -e vmtool_kind=metal (or alien) the machine has an owner: password
@@ -25,16 +25,21 @@
     # vm | metal | alien. Non-vm machines keep their sshd policy for other users.
     vmtool_kind: vm
     bot_sshd_dropin: /etc/ssh/sshd_config.d/01-vmtool-bot.conf
+    # Names that differ by distro family. Omarchy reports Archlinux too.
+    ssh_service: "{{ 'sshd' if ansible_facts['os_family'] == 'Archlinux' else 'ssh' }}"
+    gdm_service: "{{ 'gdm' if ansible_facts['os_family'] == 'Archlinux' else 'gdm3' }}"
+    gdm_config: "{{ '/etc/gdm/custom.conf' if ansible_facts['os_family'] == 'Archlinux' else '/etc/gdm3/custom.conf' }}"
+    default_bot_group: "{{ 'wheel' if ansible_facts['os_family'] == 'Archlinux' else 'sudo' }}"
 
   handlers:
     - name: Restart ssh
       systemd:
-        name: ssh
+        name: "{{ ssh_service }}"
         state: restarted
 
-    - name: Restart gdm3
+    - name: Restart gdm
       systemd:
-        name: gdm3
+        name: "{{ gdm_service }}"
         state: restarted
 
     - name: Restart lightdm
@@ -140,7 +145,7 @@
 
     - name: Default groups and shell for a new bot
       set_fact:
-        bot_groups: [sudo]
+        bot_groups: ["{{ default_bot_group }}"]
         bot_shell: /bin/bash
       when:
         - packer_id.rc != 0
@@ -340,19 +345,19 @@
     # GUI images (install_gui.yml / install_minimal_gui.yml) autologin packer.
     # Point whichever display manager is present at bot; headless VMs skip this.
     # Metal/alien desktops belong to their owner: leave autologin alone.
-    - name: Check for gdm3 config
+    - name: Check for GDM config
       stat:
-        path: /etc/gdm3/custom.conf
-      register: gdm3_conf
+        path: "{{ gdm_config }}"
+      register: gdm_conf
 
     - name: Check for lightdm config
       stat:
         path: /etc/lightdm/lightdm.conf
       register: lightdm_conf
 
-    - name: Configure gdm3 autologin for bot
+    - name: Configure GDM autologin for bot
       ini_file:
-        path: /etc/gdm3/custom.conf
+        path: "{{ gdm_config }}"
         section: daemon
         option: "{{ item.option }}"
         value: "{{ item.value }}"
@@ -362,9 +367,9 @@
         - { option: AutomaticLoginEnable, value: "True" }
         - { option: AutomaticLogin, value: "{{ dest_user }}" }
       when:
-        - gdm3_conf.stat.exists
+        - gdm_conf.stat.exists
         - vmtool_kind == 'vm'
-      notify: Restart gdm3
+      notify: Restart gdm
 
     - name: Configure lightdm autologin for bot
       ini_file:
