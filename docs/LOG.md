@@ -3337,3 +3337,12 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `TestImageResetMatchesEveryTemplate` picks the reset playbook by the template's name (`ubuntu*`, `arch*`; `omarchy*` is skipped, any other name fails).
 - Gate: `just check` green; `ansible-playbook --syntax-check` on the five playbooks; two Ubuntu images' clones set up with this `rotate_bot.yml` passed the acceptance test.
 - Commits: the commit that adds this entry.
+
+
+## 2026-12-23 — AO5 The disk grow handles an encrypted root
+
+- `growDiskCommand`: when `/` is a `crypt` mapping on one partition, it grows that partition, then the filesystem if the mapping already fills the partition. If the mapping is smaller it exits non-zero with one line that says the partition is grown and to reboot the VM. It never asks for or takes a passphrase.
+- Plain partitions, LVM and whole-disk roots behave as before (existing tests unchanged). README, "What a template must be", item 7.
+- This runs in the client; no spec, daemon or deploy change.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.

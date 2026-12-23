@@ -1860,8 +1860,9 @@ alone; it breaks when the VM is customised.
    cloud-init from rewriting it. *If not met:* the clone gets no address and
    create fails at the address wait (`got no address within ...`; the VM is
    left running).
-7. **A root filesystem create can grow, and Python.** Root is a partition (not
-   an LVM volume inside the guest, not a whole-disk filesystem) that can
+7. **A root filesystem create can grow, and Python.** Root is a partition, or a
+   LUKS mapping on one (not an LVM volume inside the guest, not a whole-disk
+   filesystem), that can
    extend to the end of the disk, ext4 or btrfs (xfs is not handled), with
    `growpart`, `findmnt`, `lsblk` and `resize2fs` (or `btrfs`) present
    (`growDiskCommand`, `pkg/vmtool/ansible.go`), and `python3`, which Ansible
@@ -1872,7 +1873,13 @@ alone; it breaks when the VM is customised.
    create fails at `grow_disk` (`vmtool grow: cannot find root partition ...`
    for LVM or a whole-disk filesystem), or the filesystem stays at the
    template's size. A smaller `--disk-size` leaves the template's size: **the
-   template's virtual size is every clone's minimum.**
+   template's virtual size is every clone's minimum.** *Encrypted root:* vmtool
+   grows the partition but never takes a passphrase, so it cannot grow the
+   mapping while the VM runs. `resize-disk` (and create's grow step, if the
+   image did not grow itself at first boot) then fails with `vmtool grow: the
+   partition ... is grown; ... reboot the VM`: the disk is already the new size,
+   the next boot maps all of it, and running the resize again after that grows
+   the filesystem if cloud-init has not.
 8. **Boots with a fresh NVRAM.** Every clone gets new, empty UEFI variables, so
    only the removable loader boots: `/boot/efi/EFI/BOOT/BOOTX64.EFI` (the
    images install it with `grub-install --removable` when it is missing), and

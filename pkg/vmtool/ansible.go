@@ -156,6 +156,14 @@ func ansibleEnv(t Tunnel) []string {
 // `lsblk -no PKNAME`. If any of that cannot be resolved (LVM, a whole-disk
 // filesystem) it fails with a message rather than guessing.
 //
+// When the source is an encrypted mapping (lsblk TYPE crypt) the partition is
+// the one under it. Growing the mapping needs its passphrase, so this never
+// tries: after growpart it compares the mapping's length plus its data offset
+// (`dmsetup table`, 512-byte sectors) with the partition's size. A mapping that
+// fills the partition, but for less than one 4096-byte sector, gets the
+// filesystem step; a smaller one fails with a line that says to reboot, since
+// the next unlock maps the whole partition.
+//
 // growpart's output is always printed. Exit 1 with NOCHANGE in the output
 // means the partition is already full size (cloud-init got there first) and is
 // success; any other nonzero exit fails. The filesystem step then runs either
@@ -166,20 +174,30 @@ func ansibleEnv(t Tunnel) []string {
 // tests can point it at a temp dir and is never set in the guest.
 const growDiskCommand = `src=$(findmnt -n -o SOURCE /); src=${src%%\[*}; part=${src##*/}; ` +
 	`sb=${VMTOOL_SYSBLOCK:-/sys/class/block}; ` +
+	`dev=$src; crypt=; ` +
+	`if [ ! -e "$sb/$part/partition" ] && [ "$(lsblk -dno TYPE "$src" 2>/dev/null)" = crypt ]; then ` +
+	`crypt=$src; part=$(lsblk -dno PKNAME "$src" 2>/dev/null); dev=/dev/$part; fi; ` +
 	`num=$(cat "$sb/$part/partition" 2>/dev/null); ` +
-	`disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n 1); ` +
+	`disk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n 1); ` +
 	`if [ -z "$part" ] || [ -z "$num" ] || [ -z "$disk" ]; then ` +
 	`echo "vmtool grow: cannot find root partition (findmnt source: '$src')" >&2; exit 1; fi; ` +
 	`out=$(growpart "/dev/$disk" "$num" 2>&1); rc=$?; printf '%s\n' "$out"; ` +
 	`if [ "$rc" -ne 0 ]; then case "$out" in ` +
 	`*NOCHANGE*) [ "$rc" -eq 1 ] || exit "$rc" ;; *) exit "$rc" ;; esac; fi; ` +
+	`if [ -n "$crypt" ]; then ` +
+	`size=$(cat "$sb/$part/size" 2>/dev/null); set -- $(dmsetup table "$crypt" 2>/dev/null); ` +
+	`if [ -z "$size" ] || [ "$3" != crypt ] || [ -z "$8" ]; then ` +
+	`echo "vmtool grow: cannot read the size of the encrypted mapping $crypt" >&2; exit 1; fi; ` +
+	`if [ $((size - $8 - $2)) -ge 8 ]; then ` +
+	`echo "vmtool grow: the partition $dev is grown; the encrypted mapping on it ($crypt) fills it at the next boot: reboot the VM" >&2; exit 1; fi; fi; ` +
 	`case "$(findmnt -n -o FSTYPE /)" in ` +
 	`btrfs) btrfs filesystem resize max / ;; ` +
 	`*) resize2fs "$src" ;; esac`
 
 // GrowDisk expands the root partition and filesystem to fill the disk. The
 // root partition is found in the guest (see growDiskCommand); ext4 and btrfs
-// are handled, and a partition that is already full size is success.
+// are handled, and a partition that is already full size is success. An
+// encrypted root whose mapping needs a reboot to grow is an error that says so.
 // It returns ansible's combined output, on failure too, so the caller can
 // show why. Callers do not retry it blindly.
 func GrowDisk(t Tunnel, inventoryPath string) (string, error) {
