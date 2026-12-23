@@ -370,3 +370,14 @@ rewrites.
 - CLAUDE.md: "Arch" (route, differences, `pacman -Syu` rule, rebuild routine) and what a new family needs.
 - Gate: `just check` here and in the repo root, green.
 - Commits: the commit that adds this entry.
+
+
+## 2026-12-23 — AO4, AO6, AO7 The `omarchy` image
+
+- AO4, the trial: Omarchy's published 4.6.2 image boots, reboots and draws its desktop on vmtool's QXL card with nobody typing, also after `omarchy update` with a new kernel. Go.
+- `qemu_images/omarchy`: that image updated, with cloud-init, the guest agent and the `packer` login, and sealed again by `files/omarchy-reseal.sh` (after Omarchy's own `vm-seal`). A throwaway key slot lets cloud-init grow the encrypted root at a clone's first boot.
+- `just check`: four `check_omarchy_*` shape checks; `generate` and `validate` skip user-data for a template without `http/`, and every other family must have `http/user-data.tpl`.
+- In the store as `omarchy.qcow2`; passed the acceptance test with a 60 GB disk and the desktop on screen before and after a reboot.
+- New `OMARCHY.md`: use, build, version bump, and the install from the ISO by hand (marked as not tried).
+- Gate: `just check` here and in the repo root, green.
+- Commits: the commit that adds this entry.

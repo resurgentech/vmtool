@@ -19,6 +19,7 @@ Packer-based QEMU/KVM VM image builder. Builds qcow2 images and installs them in
 | `arch_btrfs` | same ISO and script (`ROOT_FS=btrfs`) | 10G disk; as `arch` with a flat btrfs root |
 | `arch_gui` | as `arch` | 20G disk; plus the `install_gui_arch.yml` playbook (GNOME, GDM autologin, chromium) |
 | `arch_btrfs_gui` | as `arch_btrfs` | 20G disk; plus the same playbook |
+| `omarchy` | Omarchy's published VM image 4.6.2 | 40G disk; encrypted btrfs root that unlocks itself, the Omarchy desktop; see [OMARCHY.md](OMARCHY.md) |
 
 `just templates` lists them.
 
@@ -102,6 +103,18 @@ A rebuild with the same ISO also gives current packages: the script installs fro
 
 `just check` (the `check_arch_*` functions) pins all of this: no `boot_command`, the CD, the dated ISO and its sum, the script and its package list, the `/run/archiso` guard after the install, the shared files, the desktop playbook on `*_gui`, and the last provisioner line by line.
 
+## Omarchy (`omarchy*`)
+
+[OMARCHY.md](OMARCHY.md) has the use, the build in five steps, the version bump and the install by hand. For work on the template:
+
+- It starts from a finished disk (`disk_image = true`), so it has no `http/` and no `user-data`; `generate` and `validate` skip that step when a template has no `http/` directory. packer logs in as `omarchy` with the published password and runs every shell provisioner as root (`local.as_root`).
+- **The reseal is the last provisioner, and `: >/etc/machine-id` its last line** (empty, for the reason in "Arch"). Anything that writes identity or state goes before it.
+- **Never touch LUKS slots 0 and 1.** Slot 1 is the key in the boot image; without it the VM stops at a passphrase prompt. The throwaway slot for growing is 7.
+- `omarchy` gets passwordless sudo for `omarchy update` only; the drop-in is removed in the next provisioner.
+- There is no reset playbook: a template saved from an Omarchy clone is not resealed.
+
+`just check` (the `check_omarchy_*` functions) pins these: the versioned URL and its sum, UEFI, the sshd file removed, the packages, the shared files, the passwordless sudo taken back, the grow key, and the reseal last.
+
 ## Commands
 
 `justfile` is the only entry point (the old `run` script is gone). Recipes take a template dir name (default `ubuntu2404`).
@@ -129,10 +142,10 @@ vmtool finds the image through `image_dir` in `config.yml`: set `image_dir` to t
 
 ```
 justfile                         # recipes: generate, validate, check, clean, ...
-qemu_images/<template>/          # ubuntu2404*, ubuntu2604*, arch* (see table above)
+qemu_images/<template>/          # ubuntu2404*, ubuntu2604*, arch*, omarchy (see table above)
   template.pkr.hcl               # Packer QEMU builder config
   .gitignore                     # ignores http/user-data
-  http/
+  http/                          # not in omarchy
     user-data.tpl                # cloud-init autoinstall template (envsubst vars)
     user-data                    # generated at build/validate time (gitignored; holds a password hash)
     meta-data                    # empty, required by cloud-init
@@ -143,6 +156,7 @@ files/                           # shared by every template
   99-wildcard.network            # the same for systemd-networkd, installed to /etc/systemd/network/; arch*
   arch-install.sh                # installs Arch from the live ISO; arch*
   pacman-init.service            # makes the pacman keyring at a clone's first boot; arch*
+  omarchy-reseal.sh              # takes the build VM's identity and state out; omarchy
 keys/                            # SSH keys added to authorized_keys (gitignored)
 output/                          # packer build output, qcow2 files (gitignored)
 ```

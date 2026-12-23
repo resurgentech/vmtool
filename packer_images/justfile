@@ -25,7 +25,10 @@ generate template=default_template: (_check-template template)
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf "{{ output / template }}"
-    cd "{{ images / template / "http" }}" && PKR_VAR_distro="{{ template }}" PKR_VAR_hashedpassword="$(openssl passwd -6 "$PKR_VAR_password")" envsubst < user-data.tpl > user-data
+    # A template that builds from a finished disk image (omarchy) has no http/.
+    if [[ -d "{{ images / template / "http" }}" ]]; then
+        cd "{{ images / template / "http" }}" && PKR_VAR_distro="{{ template }}" PKR_VAR_hashedpassword="$(openssl passwd -6 "$PKR_VAR_password")" envsubst < user-data.tpl > user-data
+    fi
     cd "{{ images / template }}" && packer init .
     cd "{{ images / template }}" && PKR_VAR_distro="{{ template }}" PKR_VAR_output_directory="{{ output / template }}" packer build .
     img="{{ output / template / template }}"
@@ -69,7 +72,7 @@ generate template=default_template: (_check-template template)
 
 # Render user-data, packer init + validate (offline; no build, no sudo, output/ untouched)
 validate template=default_template: (_check-template template)
-    cd "{{ images / template / "http" }}" && PKR_VAR_distro="{{ template }}" PKR_VAR_hashedpassword="$(openssl passwd -6 "$PKR_VAR_password")" envsubst < user-data.tpl > user-data
+    [[ ! -d "{{ images / template / "http" }}" ]] || { cd "{{ images / template / "http" }}" && PKR_VAR_distro="{{ template }}" PKR_VAR_hashedpassword="$(openssl passwd -6 "$PKR_VAR_password")" envsubst < user-data.tpl > user-data; }
     cd "{{ images / template }}" && packer init .
     cd "{{ images / template }}" && packer validate -var distro="{{ template }}" -var username="$PKR_VAR_username" -var password="$PKR_VAR_password" -var output_directory="$(mktemp -u -t packer-validate-XXXXXX)" .
 
@@ -465,9 +468,63 @@ check:
     check_arch_files
 
     # A template's family is what its name starts with; each has its own list.
+    # --- Omarchy (omarchy*) -----------------------------------------------
+    # The published VM image, by version and build, with its own sha256.
+    check_omarchy_source() {
+        local f="{{ images }}/$1/template.pkr.hcl"
+        grep -Eq '^[[:space:]]*iso_url[[:space:]]*=[[:space:]]*"https://nightly\.omarchy\.org/stable/([0-9]+\.[0-9]+\.[0-9]+)/[0-9]+/omarchy-\1\.qcow2"' "$f" \
+            || fail "$1" "iso_url is not a published image of one version and build"
+        grep -Eq '^[[:space:]]*iso_checksum[[:space:]]*=[[:space:]]*"sha256:[0-9a-f]{64}"' "$f" \
+            || fail "$1" "iso_checksum is not a pinned sha256"
+        grep -Eq '^[[:space:]]*disk_image[[:space:]]*=[[:space:]]*true' "$f" \
+            || fail "$1" "lacks disk_image = true (the source is a disk, not an installer)"
+    }
+
+    # What the guest gets, and that the build's own passwordless sudo is gone.
+    check_omarchy_guest() {
+        local f="{{ images }}/$1/template.pkr.hcl" text grant drop
+        text="$(cat "$f")"
+        want "$1" "$text" \
+            '"rm -f /etc/ssh/sshd_config.d/00-omarchy-vm.conf",' \
+            '"sudo -iu omarchy omarchy update -y < /dev/null",' \
+            '"pacman -S --noconfirm --needed cloud-init cloud-guest-utils qemu-guest-agent tmux rsync",' \
+            '"install -m 0644 /tmp/99-vmtool.cfg /etc/cloud/cloud.cfg.d/99-vmtool.cfg",' \
+            '/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg",' \
+            '"systemctl enable cloud-init-local.service cloud-init-main.service cloud-init-network.service cloud-config.service cloud-final.service",' \
+            '"install -m 0644 /tmp/00-vmtool-tmp.conf /etc/tmpfiles.d/00-vmtool-tmp.conf",' \
+            '"systemctl mask tmp.mount",' \
+            '"rm /etc/sudoers.d/zz-vmtool-build",'
+        grant="${text%%> /etc/sudoers.d/zz-vmtool-build*}"
+        drop="${text%%rm /etc/sudoers.d/zz-vmtool-build*}"
+        (( ${#grant} < ${#drop} )) \
+            || fail "$1" "the build's passwordless sudo is not removed after it is given"
+    }
+
+    # The first boot of a clone grows the encrypted root with a throwaway key
+    # slot, which cloud-init (cc_growpart) then deletes with its file.
+    check_omarchy_grow() {
+        want "$1" "$(cat "{{ images }}/$1/template.pkr.hcl")" \
+            '--new-key-slot 7' '> /cc_growpart_keydata' 'chmod 0600 /cc_growpart_keydata'
+    }
+
+    # The reseal is the last provisioner and the only thing in it; its own last
+    # step empties /etc/machine-id, after cloud-init clean.
+    check_omarchy_reseal_last() {
+        local last got s="{{ root }}/files/omarchy-reseal.sh"
+        last="$(last_provisioner "{{ images }}/$1/template.pkr.hcl")"
+        got="$(printf '%s' "$last" | grep -E '^[[:space:]]*"' | sed -E 's/^[[:space:]]*"//; s/",$//')"
+        [[ "$last" =~ ^[[:space:]]*provisioner[[:space:]]+\"shell\" && "$got" == "bash /tmp/omarchy-reseal.sh" ]] \
+            || fail "$1" "last provisioner is not \"bash /tmp/omarchy-reseal.sh\" alone"
+        [[ -f "$s" ]] || { fail "$1" "files/omarchy-reseal.sh is missing"; return; }
+        got="$(grep -Ev '^[[:space:]]*(#|$)' "$s" | tail -n 2)"
+        [[ "$got" == $'cloud-init clean --logs\n: >/etc/machine-id' ]] \
+            || fail "$1" "omarchy-reseal.sh does not end with cloud-init clean --logs, then the emptied machine-id"
+    }
+
     ubuntu_checks=(check_efi_boot check_fallback_loader check_clean_for_cloud_init check_no_installer_hosts_line check_vmtool_cfg check_cloud_init_not_disabled check_netplan_shared check_rolling_url_checksum check_tmp_on_disk)
     arch_checks=(check_efi_boot check_vmtool_cfg check_cloud_init_not_disabled check_rolling_url_checksum check_tmp_on_disk check_arch_live_login check_arch_iso_pinned check_arch_install check_arch_installed_files check_arch_gui_playbook check_arch_last_provisioner)
-    omarchy_checks=(check_efi_boot check_vmtool_cfg check_cloud_init_not_disabled check_rolling_url_checksum)
+    omarchy_checks=(check_efi_boot check_vmtool_cfg check_cloud_init_not_disabled check_rolling_url_checksum
+        check_omarchy_source check_omarchy_guest check_omarchy_grow check_omarchy_reseal_last)
 
     for dir in "{{ images }}"/*/; do
         t="$(basename "$dir")"
@@ -477,6 +534,7 @@ check:
             omarchy*) checks=("${omarchy_checks[@]}") ;;
             *) fail "$t" "is of no known family (ubuntu*, arch*, omarchy*)"; continue ;;
         esac
+        [[ "$t" == omarchy* || -f "$dir/http/user-data.tpl" ]] || fail "$t" "http/user-data.tpl is missing"
         for c in "${checks[@]}"; do "$c" "$t"; done
     done
     if (( ${#shape_failures[@]} )); then

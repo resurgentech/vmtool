@@ -12,7 +12,7 @@ Otherwise it copies the image to `$VMTOOL_IMAGE_DIR`
 `config.yml`, so set `image_dir` to the same folder. One template per directory in
 `qemu_images/`: `ubuntu2404`, `ubuntu2404_gui`, `ubuntu2404_aws`,
 `ubuntu2604`, `ubuntu2604_btrfs`, `ubuntu2604_btrfs_gui`, `ubuntu2604_gui`,
-`arch`, `arch_btrfs`, `arch_gui`, `arch_btrfs_gui` (`just templates` lists them).
+`arch`, `arch_btrfs`, `arch_gui`, `arch_btrfs_gui`, `omarchy` (`just templates` lists them).
 
 ```bash
 just generate ubuntu2604        # build + copy to image_dir (needs KVM, ~3 GB ISO download; no sudo)
@@ -25,5 +25,8 @@ The `arch*` images are snapshots of a rolling release: on one more than a few
 days old run a full `pacman -Syu` (and reboot) before installing anything,
 never `pacman -Sy <package>`, and rebuild monthly ([CLAUDE.md](CLAUDE.md),
 "Arch").
+
+`omarchy` is an installed Omarchy with its desktop. How to use it, update it and
+bump it, and what is public about its passwords: [OMARCHY.md](OMARCHY.md).
 
 See [CLAUDE.md](CLAUDE.md) for the pipeline, layout and variables.
