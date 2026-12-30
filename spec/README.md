@@ -685,7 +685,7 @@ that ran it and takes no `--json`.
 | `CreateVolume` | `createVolume` | New. Returns `{path}`. |
 | `CloneImage` | `cloneVolume` | New. `base_path` must be inside a pool. Optional `size_bytes` (2.2.0): a `logical` target gets an LV of max(image, size), converted to raw; dir pools ignore it. Optional `template` (2.4.0): the image name as asked, informational. When `target_pool` is a thin pool the clone is a thin snapshot of the template of the cached image (by file name and manifest SHA-256; built first if missing; 409 when the pool has no room); there `base_path` may also be a saved template's `/dev/<vg>/<lv>`. Returns `{path}`. |
 | `ResizeVolume` | `resizeVolume` | New. `path` must be inside a pool. |
-| `ImagePath` | `getImagePath` | New. 404 if no pool has it. On a hypervisor with thin pools, a name no pool has but a saved template has answers that template's `/dev/<vg>/<lv>` (2.4.0 behaviour, no new field). |
+| `ImagePath` | `getImagePath` | New. On a hypervisor an image in the daemon's manifest is its file in the `vmtool` pool, never a same-named file of another pool; 500 naming the file when it is missing, not regular or not the recorded size (`BaseImagePath`; `ImagePath` itself still searches every pool). Any other name: 404 if no pool has it. On a hypervisor with thin pools, a name no pool has but a saved template has answers that template's `/dev/<vg>/<lv>` (2.4.0 behaviour, no new field). |
 | `ListNetworks` / `ListBridges` | `listNetworks` / `listBridges` | |
 | `ListImagesByPool` | `listImages` | `{pool: [image]}`. |
 | `DeleteImage` | `deleteImage` | `pool` query, default `default`. |

@@ -58,6 +58,7 @@ import (
 	"github.com/resurgentech/vmtool/internal/api"
 	"github.com/resurgentech/vmtool/internal/app"
 	"github.com/resurgentech/vmtool/internal/config"
+	"github.com/resurgentech/vmtool/internal/hosts"
 	"github.com/resurgentech/vmtool/pkg/vmtool"
 )
 
@@ -419,7 +420,7 @@ func (h *handlers) getImageBlob(w http.ResponseWriter, r *http.Request, host, na
 			}
 		}
 	}
-	dir, err := h.poolDirOf(host, func() (string, error) { return cachePoolDir(m, host) })
+	dir, err := h.poolDirOf(host, func() (string, error) { return hosts.CachePoolDir(m, host) })
 	if err != nil {
 		writeBlobStatus(w, http.StatusInternalServerError, err.Error())
 		return

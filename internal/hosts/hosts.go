@@ -193,9 +193,9 @@ func (r *Resolver) WithThin(t *vmtool.Thin) *Resolver {
 	return &c
 }
 
-// WithImageManifest returns a copy of r whose thin-pool clones read the
-// daemon's image manifest at path (empty: vmtool.ImageManifestFile in the
-// working directory, which is what the server reads too).
+// WithImageManifest returns a copy of r whose clones read the daemon's image
+// manifest at path (empty: vmtool.ImageManifestFile in the working directory,
+// which is what the server reads too).
 func (r *Resolver) WithImageManifest(path string) *Resolver {
 	c := *r
 	c.manifestPath = path
@@ -327,7 +327,7 @@ func (r *Resolver) Resolve(host string) (app.Manager, func(), error) {
 			if r.thin != nil {
 				m = ThinPools{Manager: m, Thin: r.thin, Builds: r.builds, ManifestPath: r.manifestPath}
 			}
-			m = hypervisorPools{m}
+			m = hypervisorPools{Manager: m, manifestPath: r.manifestPath}
 		}
 		if err == nil && m != nil && r.defaultPool != "" {
 			m = withDefaultPools(m, r.defaultPool)
@@ -491,7 +491,10 @@ func certNotAfter(path string) (time.Time, error) {
 // default pool vmtool.HypervisorPool instead of libvirt's "default" (which
 // the libvirt Manager would use, and which a shared hypervisor may not have).
 // A named pool passes through unchanged.
-type hypervisorPools struct{ app.Manager }
+type hypervisorPools struct {
+	app.Manager
+	manifestPath string // the daemon's image manifest (BaseImagePath)
+}
 
 func hvPool(pool string) string {
 	if pool == "" {

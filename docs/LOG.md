@@ -3370,3 +3370,12 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `internal/app` only; no spec change. README, docs/design/spec-first.md and OMARCHY.md say so. Not tried on a real VM.
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
+
+## 2026-12-30 — A clone uses the daemon's own cached image
+
+- An image in the daemon's manifest is cloned from its file in the `vmtool` pool, never from a same-named file in another pool: thin pools, ordinary pools and `templates prepare`. Names not in the manifest are looked up as before.
+- Before, the first pool libvirt listed won: a thin clone could fail with a misleading size error, and a clone into an ordinary pool could silently use the wrong image.
+- A cached file that is missing, not regular or the wrong size is an error naming its path, and no saved template of that name stands in for it. Create from a machine that has the image still uploads it again first.
+- `spec/openapi/vmtool.yaml`: the description of `getImagePath` only. Takes effect with the new daemon; clients need no update.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.

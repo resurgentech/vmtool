@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -57,13 +56,7 @@ func (b *ThinBuilds) lock(key string) (unlock func()) {
 	return m.Unlock
 }
 
-func (t ThinPools) manifest() *vmtool.ImageManifest {
-	p := t.ManifestPath
-	if p == "" {
-		p = vmtool.ImageManifestFile
-	}
-	return vmtool.OpenImageManifest(p)
-}
+func (t ThinPools) manifest() *vmtool.ImageManifest { return imageManifest(t.ManifestPath) }
 
 func invalidErr(op string, format string, a ...any) error {
 	return &app.Error{Kind: app.KindInvalid, Op: op, Err: fmt.Errorf(format, a...)}
@@ -215,14 +208,8 @@ func (t ThinPools) resolveSource(pool vmtool.ThinPool, vols []vmtool.ThinVolume,
 	if !vmtool.ValidImageName(name) || len(entry.SHA256) != 64 {
 		return cloneSource{}, invalidErr("clone", "image %q has no usable SHA-256 in the manifest", name)
 	}
-	st, err := os.Lstat(basePath)
-	switch {
-	case err != nil:
-		return cloneSource{}, invalidErr("clone", "cached image %q: %v", name, err)
-	case !st.Mode().IsRegular():
-		return cloneSource{}, invalidErr("clone", "cached image %q is not a regular file", name)
-	case st.Size() != entry.Size:
-		return cloneSource{}, invalidErr("clone", "cached image %q is %d bytes but the manifest says %d; it must be uploaded again", name, st.Size(), entry.Size)
+	if err := entry.CheckFile(basePath); err != nil {
+		return cloneSource{}, invalidErr("clone", "%v", err)
 	}
 	return cloneSource{image: name, sha: entry.SHA256, cache: basePath}, nil
 }

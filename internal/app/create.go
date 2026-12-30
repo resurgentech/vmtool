@@ -56,6 +56,21 @@ func FindLocalImage(m Manager, refresh bool, name string) (string, error) {
 	return vmtool.FindImage(name, m.ImagePath, fn)
 }
 
+// noImageErr is create's not-found: neither this machine nor the host has the
+// image. hostErr is what the host answered when asked for its path; anything
+// but its own not-found (a cached file that is not as recorded) is added.
+func (s *Service) noImageErr(in CreateVMInput, hostErr error) error {
+	where := "this machine's pools or image_dir"
+	if sr, ok := s.Images.(imageSearcher); ok {
+		where = sr.Searched()
+	}
+	why := ""
+	if hostErr != nil && !vmtool.IsNotFound(hostErr) {
+		why = fmt.Sprintf(" (%v)", hostErr)
+	}
+	return &Error{Kind: KindNotFound, Op: "create", Err: fmt.Errorf("image %q is neither in %s nor cached on %s%s: %w", in.Image, where, in.Host, why, vmtool.ErrNotFound)}
+}
+
 // uploadStep is how often upload progress is reported: every 1% of the
 // image, but at least every 64 MiB.
 func uploadStep(total int64) int64 {
@@ -88,6 +103,7 @@ func (s *Service) syncImage(ctx context.Context, st ImageStore, in CreateVMInput
 		lacks = l
 	}
 	local := ""
+	var hostErr error
 	if s.Images != nil {
 		p, err := s.Images.FindImage(in.Image)
 		switch {
@@ -107,18 +123,16 @@ func (s *Service) syncImage(ctx context.Context, st ImageStore, in CreateVMInput
 		// /dev/<vg>/<lv> (and nothing else does, in this branch). Only a
 		// Manager that can ask (TemplateFinder) is asked.
 		if tf, ok := st.(TemplateFinder); ok {
-			if p, err := tf.TemplatePath(in.Image); err == nil {
+			p, err := tf.TemplatePath(in.Image)
+			hostErr = err
+			if err == nil {
 				if _, _, isLV := vmtool.ParseThinDevPath(p); isLV {
 					emit(in, "upload", "done", fmt.Sprintf("%s: no local copy; using %s's template (%s)", in.Image, in.Host, filepath.Base(p)), "")
 					return nil
 				}
 			}
 		}
-		where := "this machine's pools or image_dir"
-		if sr, ok := s.Images.(imageSearcher); ok {
-			where = sr.Searched()
-		}
-		return &Error{Kind: KindNotFound, Op: "create", Err: fmt.Errorf("image %q is neither in %s nor cached on %s: %w", in.Image, where, in.Host, vmtool.ErrNotFound)}
+		return s.noImageErr(in, hostErr)
 	}
 	cachePath := s.ImageCachePath
 	if cachePath == "" {
@@ -284,7 +298,7 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 	}
 
 	if diskPath == "" {
-		diskPath, err = m.ImagePath(in.Image)
+		diskPath, err = BaseImagePath(m, in.Image)
 		if err != nil {
 			return nil, wrap("create", err)
 		}

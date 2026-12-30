@@ -1161,12 +1161,12 @@ func TestWrappersForwardTemplateCloner(t *testing.T) {
 		pool     string
 		wantPool string
 	}{
-		"hypervisorPools, named":      {func(m app.Manager) app.Manager { return hypervisorPools{m} }, "thin-test", "thin-test"},
-		"hypervisorPools, empty":      {func(m app.Manager) app.Manager { return hypervisorPools{m} }, "", vmtool.HypervisorPool},
+		"hypervisorPools, named":      {func(m app.Manager) app.Manager { return hypervisorPools{Manager: m} }, "thin-test", "thin-test"},
+		"hypervisorPools, empty":      {func(m app.Manager) app.Manager { return hypervisorPools{Manager: m} }, "", vmtool.HypervisorPool},
 		"defaultPools, named":         {func(m app.Manager) app.Manager { return withDefaultPools(m, "nvme-thin") }, "thin-test", "thin-test"},
 		"defaultPools, empty":         {func(m app.Manager) app.Manager { return withDefaultPools(m, "nvme-thin") }, "", "nvme-thin"},
-		"default over hypervisor":     {func(m app.Manager) app.Manager { return withDefaultPools(hypervisorPools{m}, "nvme-thin") }, "", "nvme-thin"},
-		"default over hypervisor set": {func(m app.Manager) app.Manager { return withDefaultPools(hypervisorPools{m}, "nvme-thin") }, "x", "x"},
+		"default over hypervisor":     {func(m app.Manager) app.Manager { return withDefaultPools(hypervisorPools{Manager: m}, "nvme-thin") }, "", "nvme-thin"},
+		"default over hypervisor set": {func(m app.Manager) app.Manager { return withDefaultPools(hypervisorPools{Manager: m}, "nvme-thin") }, "x", "x"},
 	} {
 		inner := &cloneRec{}
 		m := tc.wrap(inner)
@@ -1199,7 +1199,7 @@ func TestWrappersForwardTemplateCloner(t *testing.T) {
 // is CloneImage, ThinVolume finds nothing, SavedTemplatePath is not found.
 func TestWrappersFallBackWithoutThin(t *testing.T) {
 	for name, wrap := range map[string]func(app.Manager) app.Manager{
-		"hypervisorPools": func(m app.Manager) app.Manager { return hypervisorPools{m} },
+		"hypervisorPools": func(m app.Manager) app.Manager { return hypervisorPools{Manager: m} },
 		"defaultPools":    func(m app.Manager) app.Manager { return withDefaultPools(m, "nvme-thin") },
 	} {
 		inner := &poolFake{}

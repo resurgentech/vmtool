@@ -43,6 +43,14 @@ type poolMgr struct {
 	known     map[string]map[string]bool // pool name -> volume names libvirt knows
 	deletes   []string
 	refreshes []string
+	order     []string // the pools as libvirt lists them; empty: vmtool, other
+}
+
+func (p *poolMgr) listed() []string {
+	if len(p.order) > 0 {
+		return p.order
+	}
+	return []string{vmtool.HypervisorPool, "other"}
 }
 
 func newPoolMgr(t *testing.T) *poolMgr {
@@ -60,17 +68,18 @@ func newPoolMgr(t *testing.T) *poolMgr {
 }
 
 func (p *poolMgr) ListPools() ([]vmtool.PoolInfo, error) {
-	return []vmtool.PoolInfo{
-		{Name: vmtool.HypervisorPool, Path: p.dirs[vmtool.HypervisorPool], Active: true},
-		{Name: "other", Path: p.dirs["other"], Active: true},
-	}, nil
+	var out []vmtool.PoolInfo
+	for _, n := range p.listed() {
+		out = append(out, vmtool.PoolInfo{Name: n, Path: p.dirs[n], Active: true})
+	}
+	return out, nil
 }
 
 func (p *poolMgr) ImagePath(n string) (string, error) {
 	p.rec("ImagePath %s", n)
 	p.pmu.Lock()
 	defer p.pmu.Unlock()
-	for _, pool := range []string{vmtool.HypervisorPool, "other"} {
+	for _, pool := range p.listed() {
 		if p.known[pool][n] {
 			return filepath.Join(p.dirs[pool], n), nil
 		}
@@ -156,7 +165,7 @@ func newImgFixture(t *testing.T, role string) *imgFixture {
 	pm := newPoolMgr(t)
 	res := hosts.NewWith("hv1", role, nil, func() (app.Manager, func(), error) { return pm, func() {}, nil })
 	manifest := filepath.Join(t.TempDir(), vmtool.ImageManifestFile)
-	h := &handlers{hosts: res, role: role, imageManifest: manifest}
+	h := &handlers{hosts: res.WithImageManifest(manifest), role: role, imageManifest: manifest}
 	return &imgFixture{pm: pm, h: h, srv: handlerFor(h), manifest: manifest}
 }
 
@@ -870,7 +879,7 @@ func newE2E(t *testing.T, image []byte) *e2e {
 	pm := newPoolMgr(t)
 	res := hosts.NewWith("veritech01", config.RoleHypervisor, nil, func() (app.Manager, func(), error) { return pm, func() {}, nil })
 	manifest := filepath.Join(t.TempDir(), vmtool.ImageManifestFile)
-	h := chain(&handlers{hosts: res, role: config.RoleHypervisor, imageManifest: manifest}, func(next http.Handler) http.Handler {
+	h := chain(&handlers{hosts: res.WithImageManifest(manifest), role: config.RoleHypervisor, imageManifest: manifest}, func(next http.Handler) http.Handler {
 		return requireBearer(config.Hash512(testToken), publicRoutes(), next)
 	})
 	log := &authLog{next: h}

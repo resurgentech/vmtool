@@ -1575,9 +1575,12 @@ paths:
       operationId: getImagePath
       summary: Host path of a disk image
       description: >
-        Daemon primitive (Manager.ImagePath). Searches every storage pool for a
-        volume called {name} and returns its path on the hypervisor. 404 if no
-        pool holds it.
+        Daemon primitive (Manager.ImagePath): the path on the host that a clone
+        of image {name} is made from. An image in the daemon's manifest is its
+        file in the `vmtool` pool, whatever other pools hold; when that file is
+        missing, not a regular file or not the recorded size, the answer is 500
+        naming it. Any other name is searched for in every storage pool, then
+        among the saved templates of the host's thin pools. 404 if none has it.
       responses:
         '200':
           description: path

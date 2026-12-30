@@ -523,7 +523,7 @@ func TestCreateVMOverRemote(t *testing.T) {
 	base := filepath.Join(fm.pool, "ubuntu.qcow2")
 	vol := filepath.Join(fm.pool, "web.qcow2")
 	want := []string{
-		"ImagePath ubuntu.qcow2",
+		// no ImagePath: a listed image is its cached file, no pool is searched
 		"CloneImage " + base + " web vmtool",
 		"CreateVolume vmtool web-2.qcow2 5",
 		"Define web",

@@ -26,6 +26,26 @@ type ThinHost interface {
 	SavedTemplatePath(name string) (string, error)
 }
 
+// BaseImageFinder is implemented by a hypervisor's Manager, which keeps a
+// manifest of the images it cached: BaseImagePath is the file a clone of name
+// comes from. A listed image is its cached file, or an error saying what is
+// wrong with that file; any other name is ImagePath's answer. It is not
+// ImagePath itself, which must go on seeing every pool (the image cache asks
+// it whether a name is taken).
+type BaseImageFinder interface {
+	BaseImagePath(name string) (string, error)
+}
+
+// BaseImagePath is the path m clones the image name from: BaseImageFinder's
+// when m has it, else ImagePath (a workstation's local libvirt, or the remote
+// client, whose daemon decides in getImagePath).
+func BaseImagePath(m Manager, name string) (string, error) {
+	if f, ok := m.(BaseImageFinder); ok {
+		return f.BaseImagePath(name)
+	}
+	return m.ImagePath(name)
+}
+
 // TemplateFinder is implemented by a Manager (the remote client) that can ask
 // its host for the saved template of a thin pool called name: the host's
 // getImagePath answers with the template's /dev/<vg>/<lv> when no pool has an

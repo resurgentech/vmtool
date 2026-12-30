@@ -36,10 +36,10 @@ var (
 
 func TestWrappersKeepNetMemberReachable(t *testing.T) {
 	for name, wrap := range map[string]func(app.Manager) app.Manager{
-		"hypervisorPools": func(m app.Manager) app.Manager { return hypervisorPools{m} },
+		"hypervisorPools": func(m app.Manager) app.Manager { return hypervisorPools{Manager: m} },
 		"defaultPools":    func(m app.Manager) app.Manager { return withDefaultPools(m, "nvme") },
 		"ThinPools":       func(m app.Manager) app.Manager { return ThinPools{Manager: m} },
-		"two deep":        func(m app.Manager) app.Manager { return hypervisorPools{ThinPools{Manager: m}} },
+		"two deep":        func(m app.Manager) app.Manager { return hypervisorPools{Manager: ThinPools{Manager: m}} },
 	} {
 		f := &memberFake{}
 		nm, ok := app.AsNetMember(wrap(f))

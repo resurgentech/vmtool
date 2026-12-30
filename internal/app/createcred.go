@@ -49,7 +49,7 @@ func copyImageLoginToVM(host, vm string, c vmtool.ImageCredential) error {
 // probeImage reports that in.Image exists, without a byte fetch, a relay or
 // an upload. sha is the store blob's digest when this command is in store
 // mode and the store holds either spelling; otherwise "". diskPath is set
-// when m is not an ImageStore, from the one ImagePath call, so the caller
+// when m is not an ImageStore, from the one BaseImagePath call, so the caller
 // does not ask again. A name that is neither an image nor a saved template
 // is today's not-found. A foreign volume is today's conflict.
 func (s *Service) probeImage(ctx context.Context, m Manager, in CreateVMInput) (sha, diskPath string, err error) {
@@ -57,7 +57,7 @@ func (s *Service) probeImage(ctx context.Context, m Manager, in CreateVMInput) (
 		sha, err = s.probeCachedImage(ctx, st, in)
 		return sha, "", err
 	}
-	diskPath, err = m.ImagePath(in.Image)
+	diskPath, err = BaseImagePath(m, in.Image)
 	if err != nil {
 		return "", "", wrap("create", err)
 	}
@@ -87,9 +87,12 @@ func (s *Service) probeCachedImage(ctx context.Context, st ImageStore, in Create
 	}
 	hostHas := rem.SHA256 != ""
 	template := false
+	var hostErr error
 	if !hostHas && local == "" {
 		if tf, ok := st.(TemplateFinder); ok {
-			if p, terr := tf.TemplatePath(in.Image); terr == nil {
+			p, terr := tf.TemplatePath(in.Image)
+			hostErr = terr
+			if terr == nil {
 				if _, _, isLV := vmtool.ParseThinDevPath(p); isLV {
 					template = true
 				}
@@ -103,11 +106,7 @@ func (s *Service) probeCachedImage(ctx context.Context, st ImageStore, in Create
 	if askErr != nil {
 		s.noteStage(in, "fetch", fmt.Sprintf("%s: the store could not be asked for %s (%v); using this machine's copy", s.Store.Host(), in.Image, askErr))
 	}
-	where := "this machine's pools or image_dir"
-	if sr, ok := s.Images.(imageSearcher); ok {
-		where = sr.Searched()
-	}
-	return "", &Error{Kind: KindNotFound, Op: "create", Err: fmt.Errorf("image %q is neither in %s nor cached on %s: %w", in.Image, where, in.Host, vmtool.ErrNotFound)}
+	return "", s.noImageErr(in, hostErr)
 }
 
 // blobSHA is the digest of the store's blob for name, trying both spellings.

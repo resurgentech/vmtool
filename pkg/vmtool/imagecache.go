@@ -52,6 +52,25 @@ type ImageEntry struct {
 	Path   string    `yaml:"path,omitempty"`
 }
 
+// CheckFile reports what is wrong with the cached image at path: missing, not
+// a regular file (a symlink is not followed), or not the recorded size. The
+// error names path and is never a not-found (IsNotFound): the image is known,
+// its file is not usable.
+func (e ImageEntry) CheckFile(path string) error {
+	st, err := os.Lstat(path)
+	switch {
+	case os.IsNotExist(err):
+		return fmt.Errorf("cached image %s is missing; it must be uploaded again", path)
+	case err != nil:
+		return fmt.Errorf("cached image %s cannot be read: %v", path, err)
+	case !st.Mode().IsRegular():
+		return fmt.Errorf("cached image %s is not a regular file; it must be uploaded again", path)
+	case st.Size() != e.Size:
+		return fmt.Errorf("cached image %s is %d bytes but the manifest says %d; it must be uploaded again", path, st.Size(), e.Size)
+	}
+	return nil
+}
+
 // ImageManifest is a manifest file. Every read goes to the file; writes are
 // atomic (temporary file + rename) and serialized within this process by a
 // lock shared by every handle on the same path (OpenImageManifest). Another

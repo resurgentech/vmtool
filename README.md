@@ -390,7 +390,9 @@ image_dir: images       # <config dir>/images
    symlink to a regular file counts; a directory does not.
 
 The file is then sent to the host's daemon and cached there (see
-[`spec/README.md`](spec/README.md#image-cache)). `just generate <template>`
+[`spec/README.md`](spec/README.md#image-cache)). The VM is cloned from that
+cached copy, even when another libvirt pool on the host has a file of the same
+name. `just generate <template>`
 in `packer_images` copies its image to `$VMTOOL_IMAGE_DIR` (default
 `<repo>/images/`, gitignored; no sudo), so set `image_dir` to that folder.
 

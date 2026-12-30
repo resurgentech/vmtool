@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -220,6 +221,11 @@ type withImage struct {
 
 func (w withImage) ImagePath(string) (string, error) { return w.path, nil }
 
+// ListPools: the vmtool pool is the directory the file is in.
+func (w withImage) ListPools() ([]vmtool.PoolInfo, error) {
+	return []vmtool.PoolInfo{{Name: "vmtool", Path: filepath.Dir(w.path), Active: true, Type: "dir"}}, nil
+}
+
 func TestPrepareTemplateWarmWritesNothing(t *testing.T) {
 	h := newHelperStub(t)
 	h.report(t, warmReport())
@@ -297,7 +303,7 @@ func TestPrepareTemplateRefusals(t *testing.T) {
 		{"unknown pool", "img1", "nope", app.KindInvalid, nil},
 		{"no pool given", "img1", "", app.KindInvalid, nil},
 		{"bad image name", "../img1", "thin-test", app.KindInvalid, nil},
-		{"image not on the host", "img1", "thin-test", app.KindNotFound, func(cache) app.Manager { return &thinInner{} }}, // thinInner's ImagePath is not found
+		{"image not on the host", "img2", "thin-test", app.KindNotFound, func(cache) app.Manager { return &thinInner{} }}, // thinInner's ImagePath is not found
 	}
 	for _, tc := range cases {
 		h := newHelperStub(t)
@@ -370,13 +376,13 @@ func TestWrappersForwardTemplateManager(t *testing.T) {
 
 	// hypervisor: hypervisorPools, an empty pool is the vmtool pool
 	rec = &tmplRec{}
-	hp := hypervisorPools{rec}
+	hp := hypervisorPools{Manager: rec}
 	hp.PrepareTemplate("img1", "")
 	hp.PrepareTemplate("img1", "thin-test")
 	eqStrings(t, "through hypervisorPools", rec.got, []string{"prepare img1 vmtool", "prepare img1 thin-test"})
 
 	// over a Manager without templates they say so, they do not panic
-	plain := hypervisorPools{&thinInner{}}
+	plain := hypervisorPools{Manager: &thinInner{}}
 	if l, err := plain.ListTemplates(); err == nil || !errors.Is(err, app.ErrNoThinPools) || l != nil {
 		t.Errorf("list over a plain Manager: %v %v", l, err)
 	}

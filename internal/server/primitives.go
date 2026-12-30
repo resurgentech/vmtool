@@ -196,7 +196,9 @@ func xmlSafe(s string) bool { return !strings.ContainsAny(s, "<>&'\"\x00\n\r") }
 
 func (h *handlers) GetImagePath(ctx context.Context, req api.GetImagePathRequestObject) (api.GetImagePathResponseObject, error) {
 	v, err := h.withManager(ctx, req.Host, func(m app.Manager) (any, error) {
-		p, err := m.ImagePath(req.Name)
+		// An image this daemon cached is its own file, not the first of that
+		// name in any pool.
+		p, err := app.BaseImagePath(m, req.Name)
 		if err != nil && vmtool.IsNotFound(err) {
 			// A name no pool has may be a saved template of a thin pool: the
 			// clone's base. (Not through ImagePath itself: the image cache

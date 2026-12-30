@@ -74,9 +74,9 @@ func (t ThinPools) PrepareTemplate(image, pool string) (app.TemplateInfo, error)
 		}
 		return app.TemplateInfo{}, invalidErr("prepare template", "%q is not a thin pool on this host", pool)
 	}
-	path, err := t.Manager.ImagePath(image)
+	path, err := baseImagePath(t.Manager, t.manifest(), image)
 	if err != nil {
-		return app.TemplateInfo{}, err // not found when no pool holds it
+		return app.TemplateInfo{}, err // not found when it is not listed and no pool holds it
 	}
 	src, err := t.resolveSource(tp, vols, image, path)
 	if err != nil {

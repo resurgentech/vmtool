@@ -33,7 +33,7 @@ func (f *plainFake) CreateNetwork(name, subnet, domain string) (*vmtool.NetworkI
 
 func TestWrappersForwardCreateNetworkVNI(t *testing.T) {
 	for name, wrap := range map[string]func(app.Manager) app.Manager{
-		"hypervisorPools": func(m app.Manager) app.Manager { return hypervisorPools{m} },
+		"hypervisorPools": func(m app.Manager) app.Manager { return hypervisorPools{Manager: m} },
 		"defaultPools":    func(m app.Manager) app.Manager { return withDefaultPools(m, "nvme") },
 		"ThinPools":       func(m app.Manager) app.Manager { return ThinPools{Manager: m} },
 	} {

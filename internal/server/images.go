@@ -101,25 +101,6 @@ func foreignMsg(name, host, path string) string {
 	return fmt.Sprintf("image %q already exists on %s at %s; vmtool did not create it and will not replace it: %s", name, host, path, app.ForeignImageHint)
 }
 
-// cachePoolDir is the vmtool pool's directory on host. There is no fallback
-// (in particular not libvirt's "default" pool): a host without one cannot
-// cache images.
-func cachePoolDir(m app.Manager, host string) (string, error) {
-	pools, err := m.ListPools()
-	if err != nil {
-		return "", fmt.Errorf("list storage pools: %w", err)
-	}
-	for _, p := range pools {
-		if p.Name == cachePool {
-			if p.Path == "" || !filepath.IsAbs(p.Path) {
-				return "", fmt.Errorf("storage pool %q on %s has no directory path; vmtool caches images there (run `just prereqs %s`)", cachePool, host, host)
-			}
-			return filepath.Clean(p.Path), nil
-		}
-	}
-	return "", fmt.Errorf("no storage pool %q on %s; vmtool caches images there (run `just prereqs %s`)", cachePool, host, host)
-}
-
 // existingVolume reports whether a volume called name exists: in any pool
 // libvirt knows, or as a file in dir (the vmtool pool's directory) that
 // libvirt has not seen. It fails closed: an error is never "absent".
@@ -235,14 +216,14 @@ func (h *handlers) imageState(host, name string, resolve func() (app.Manager, fu
 		if err := open(); err != nil {
 			return "", err
 		}
-		return cachePoolDir(m, host)
+		return hosts.CachePoolDir(m, host)
 	})
 	if err != nil {
 		return out, err
 	}
 	if listed {
 		final := filepath.Join(dir, name)
-		if st, err := os.Lstat(final); err == nil && st.Mode().IsRegular() && st.Size() == e.Size {
+		if e.CheckFile(final) == nil {
 			out.SHA256, out.Size, out.Path = e.SHA256, e.Size, final
 		}
 		return out, nil
@@ -287,7 +268,7 @@ func (h *handlers) warmPoolDir() {
 		return
 	}
 	defer done()
-	if _, err := h.poolDirOf(host, func() (string, error) { return cachePoolDir(m, host) }); err != nil {
+	if _, err := h.poolDirOf(host, func() (string, error) { return hosts.CachePoolDir(m, host) }); err != nil {
 		slog.Warn("image cache: pool directory not resolved at start", "err", err)
 	}
 }
@@ -428,7 +409,7 @@ func (h *handlers) beginReceiveAs(ctx context.Context, host, verb string, pick f
 	if perr != nil {
 		return nil, perr
 	}
-	dir, err := h.poolDirOf(host, func() (string, error) { return cachePoolDir(m, host) })
+	dir, err := h.poolDirOf(host, func() (string, error) { return hosts.CachePoolDir(m, host) })
 	if err != nil {
 		return nil, rerr(http.StatusInternalServerError, "%v", err)
 	}
@@ -702,7 +683,7 @@ func removeStalePart(part string) error {
 // returns the paths it removed; on an error it stops and returns those
 // removed so far.
 func cleanStaleParts(m app.Manager, host string) ([]string, error) {
-	dir, err := cachePoolDir(m, host)
+	dir, err := hosts.CachePoolDir(m, host)
 	if err != nil {
 		return nil, err
 	}
