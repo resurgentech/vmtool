@@ -433,7 +433,8 @@ script+="; systemctl daemon-reload; systemctl enable --now vmtool-daemon; system
 runt "s=\"$base/stage\"; sudo sh -c '$script' sh \"\$s\"; rc=\$?; rm -f \"\$s/config.yml\" \"\$s/tls/$fqdn.key\" \"\$s/store-host-token\"$keys_rm; exit \$rc" \
   || die "installing on $host failed (a refused port, or the install itself); the staged config.yml, key and token were removed. Re-run 'just deploy $host'."
 
-# 8. GET /version (public; verified against the system trust store).
+# 8. GET /version (public; verified against the system trust store). The daemon
+# takes only ML-KEM-1024 (internal/labtls), which curl does not offer unasked.
 # The cert names <host>.<domain>, so that is the URL. curl's --resolve takes
 # only a numeric address: pin it when config.yml gives an IP, else use DNS.
 resolve=()
@@ -443,7 +444,7 @@ fi
 n=0
 while :; do
   n=$((n + 1))
-  if curl --fail -sS "${resolve[@]}" "https://$fqdn:$port/version" </dev/null; then
+  if curl --fail -sS --curves MLKEM1024 "${resolve[@]}" "https://$fqdn:$port/version" </dev/null; then
     echo
     break
   fi

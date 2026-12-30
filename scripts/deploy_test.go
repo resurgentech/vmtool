@@ -343,6 +343,11 @@ func TestDeployFlow(t *testing.T) {
 	}
 	// GET /version: public, so no Authorization header at all, and no -k.
 	curl := readOr(t, filepath.Join(e.stub, "curl.argv"))
+	// The daemon takes only this group (internal/labtls); curl does not offer
+	// it unless told to.
+	if !strings.Contains(strings.Join(strings.Fields(curl), " "), "--curves MLKEM1024") {
+		t.Errorf("curl does not offer the daemon's key exchange: %q", curl)
+	}
 	for _, w := range []string{"--fail", "https://veritech01.labtwo:9473/version", "--resolve veritech01.labtwo:9473:10.0.0.5"} {
 		if !strings.Contains(curl, w) {
 			t.Errorf("curl argv lacks %q: %q", w, curl)

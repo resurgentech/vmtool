@@ -3379,3 +3379,10 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - `spec/openapi/vmtool.yaml`: the description of `getImagePath` only. Takes effect with the new daemon; clients need no update.
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
+
+## 2026-12-30 — `just deploy` checks the daemon with the key exchange it takes
+
+- The last step's `curl` of `/version` now passes `--curves MLKEM1024`. The daemon takes only that group, so the plain `curl` was refused and a deploy that had worked ended in an error.
+- `scripts/deploy.sh` and its test only.
+- Gate: `just check` green; the same `curl` answered from a real daemon.
+- Commits: the commit that adds this entry.
