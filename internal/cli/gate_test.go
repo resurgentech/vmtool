@@ -32,6 +32,7 @@ var exemptPaths = map[string]bool{
 	"vmtool key request":           true,
 	"vmtool key status":            true,
 	"vmtool key check":             true,
+	"vmtool version":               true,
 }
 
 // configOnlyPaths need a valid config.yml with token_sha256 but no local

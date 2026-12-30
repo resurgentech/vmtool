@@ -3355,3 +3355,10 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - Checked on an Omarchy clone: `create --disk-size 60` fills the disk; `resize-disk` while running grows the partition and says to reboot; after the reboot the filesystem is full size.
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
+
+## 2026-12-30 — `vmtool version`: which commit a binary was built from
+
+- `vmtool version` and `vmtool --version` print the commit, its time, whether the tree was modified at build time, and the Go version; `--json` gives `{"commit", "commit_time", "modified", "go_version"}`. What the binary does not carry is `unknown` (`modified`: `null`), exit 0. No config, key or network needed.
+- It describes the client binary only; no spec, daemon or deploy change. docs/CLI.md and README say how to tell a stale binary.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.

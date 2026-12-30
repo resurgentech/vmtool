@@ -68,6 +68,13 @@ remote command: `vmtool exec hv1/web ls --json` runs `ls --json` on the VM.
 A command's result is the API's shape where the API has one (a VM is the REST API's `VMInfo`). A list is under a
 named key. The inventory (`vmtool inventory --json`) is the REST API's `Inventory`.
 
+### `vmtool version`
+
+`vmtool version` (or `--version`) describes the binary itself, with no `config.yml`, key or network. With `--json` it
+is `{"commit", "commit_time", "modified", "go_version"}`; what the binary does not carry is `"unknown"` (`modified`:
+`null`), and the exit code is still `0`. To tell whether a binary is stale, compare `commit` with `git log -1` in the
+checkout.
+
 ### Error codes
 
 The `code` of the error object is one of the REST API's `Error.code` values (`spec/openapi/vmtool.yaml`):

@@ -865,8 +865,8 @@ scripts/verify-generate.sh             # fail if generated code is stale
 
 ## First run
 
-Every `vmtool` command (except `help`, `completion`, `config write` and the
-`key` commands) needs `config.yml` in the working directory and a key. A
+Every `vmtool` command (except `help`, `completion`, `version`, `config write`
+and the `key` commands) needs `config.yml` in the working directory and a key. A
 `VMTOOL_TOKEN` is checked against `token_sha512`: it comes from the
 environment, else from `.env` in the working directory; a real `VMTOOL_TOKEN`
 in the environment wins over `.env`. With none, the key in the token file is
@@ -1012,6 +1012,7 @@ None of these prompts; all take `--json`, and none needs the token gate.
 ./vmtool list hv1                                   # one host
 ./vmtool hosts                                          # every host: reachability, API version, cert days left
 ./vmtool hosts hv1                                      # one host
+./vmtool version                                        # the commit this binary was built from; stale if it is not `git log -1`'s
 ./vmtool screenshot hv1/web                      # display to web.ppm (no --json)
 ./vmtool delete <host>/<name>
 ./vmtool delete hv1/scratch --noclone               # undefine only, keep the disk

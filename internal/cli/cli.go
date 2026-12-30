@@ -184,8 +184,9 @@ func isServerCmd(cmd *cobra.Command) bool {
 
 // exemptFromGate reports whether cmd runs without a valid token: cobra's
 // help, completion and shell-completion request commands, `config write`
-// (the bootstrap that creates config.yml; it still needs a token present) and
-// the `key` commands (they are how a key is requested, shown and checked).
+// (the bootstrap that creates config.yml; it still needs a token present),
+// the `key` commands (they are how a key is requested, shown and checked) and
+// `version` (it describes the binary alone).
 func exemptFromGate(cmd *cobra.Command) bool {
 	if !cmd.HasParent() {
 		return false
@@ -197,7 +198,7 @@ func exemptFromGate(cmd *cobra.Command) bool {
 	switch top.Name() {
 	case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 		return true
-	case "key":
+	case "key", "version":
 		return true
 	case "config":
 		return cmd.Parent() == top && cmd.Name() == "write"
@@ -211,7 +212,7 @@ func newRootCmd(e *env) *cobra.Command {
 		Short: "Manage KVM/QEMU virtual machines",
 		Long: `Manage KVM/QEMU virtual machines.
 
-Every command except help, completion, 'config write' and 'key' needs
+Every command except help, completion, version, 'config write' and 'key' needs
 config.yml in the working directory and a key: VMTOOL_TOKEN (environment, else
 .env) matching its token_sha512, or else the key in the token file, which the
 local service (vmtool.service) must accept. 'server' needs config.yml with
@@ -313,11 +314,13 @@ Agent tips:
 		metalCmd(e),
 		serverCmd(e),
 		keyCmd(e),
+		versionCmd(),
 		configCmd(func() (string, error) { return e.dir, nil }),
 	)
 	root.PersistentFlags().Bool(noKeyRequestFlag, false, "do not file a key request when no key is found (see 'vmtool key status')")
 	root.PersistentFlags().String(keyRequestURLFlag, "", "absolute https URL where a key request is filed, instead of the one the store names (or $VMTOOL_KEY_REQUEST_URL)")
 	root.PersistentFlags().Bool(jsonFlagName, false, "print the result as one JSON object on stdout, and an error as one on stderr (see docs/CLI.md)")
+	addVersionFlag(root)
 	markRunErrors(root)
 	return root
 }
