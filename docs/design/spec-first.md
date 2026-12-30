@@ -483,7 +483,7 @@ Create image-miss is **404** (today REST returns 400). Domain miss on GET/DELETE
 - TUI create goes through `DefaultConfig` + overlay. Today's TUI builds `VMConfig` by hand; empty pool/net/ssh therefore become `default` / `nat`+`default` / `packer`/`packer` instead of whatever the form left blank. Form defaults already match `DefaultConfig`; this is a behavior change only if a field is cleared.
 - Matrix deltas vs today's TUI (name them in the PR4 body):
   1. No playbook and no disk grow + IP timeout is **success** with empty IP (today `stageWaitIP` treats no-IP as an error).
-  2. Grow failure **stops** create and does not run the playbook (today `stageGrowPartition` always chains `stagePlaybook`).
+  2. Grow failure does not stop create: the playbook and its reboot still run, and create then returns the grow error.
 
 ### Create contract (one matrix, all surfaces)
 
@@ -504,7 +504,7 @@ HTTP mapping of that result (PR1 spec + PR3 handlers; CLI/TUI treat any `error !
 | Clone / resize volume / define / start fails | no domain (or partial; do not undefine) | `(nil, KindInternal)` | 500 | `Error` |
 | Domain started, IP timeout, **no** grow and **no** playbook requested | success | `(*VMInfo{IP:""}, nil)` | 201 | `VMInfo` |
 | Domain started, IP timeout, grow **or** playbook requested | fail | `(*VMInfo, KindInternal)` | 500 | `Error` + `vm` |
-| Grow requested and fails | fail | `(*VMInfo, KindInternal)` | 500 | `Error` + `vm` |
+| Grow requested and fails (a requested playbook and its reboot still run; if one fails too, the error reports both) | fail | `(*VMInfo, KindInternal)` | 500 | `Error` + `vm` |
 | Playbook requested and fails | fail | `(*VMInfo, &Error{KindInternal, Op:"playbook", Output})` | 500 | `Error` + `vm` + `output` |
 | Reboot after playbook fails | fail | `(*VMInfo, KindInternal)` | 500 | `Error` + `vm` |
 | All requested steps succeed | success | `(*VMInfo, nil)` | 201 | `VMInfo` |
@@ -901,7 +901,7 @@ No existing path changes. Contract becomes explicit:
 - Create uses `app.CreateVM` + progress callback; `noclone` field added; stages come from app, not a second clone/define/start implementation.
 - Lifecycle keys become `tea.Cmd`s. Delete stays `noclone=false`.
 - No new screens required in this effort.
-- Matrix deltas vs today: (1) no playbook and no disk grow + IP timeout is **success** with empty IP (today `stageWaitIP` errors); (2) grow failure **stops** create and does not run the playbook (today `stageGrowPartition` always chains playbook).
+- Matrix deltas vs today: (1) no playbook and no disk grow + IP timeout is **success** with empty IP (today `stageWaitIP` errors); (2) grow failure does not stop create: the playbook and its reboot still run, and create then returns the grow error.
 
 ### Library (`pkg/vmtool`)
 

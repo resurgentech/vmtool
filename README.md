@@ -1370,6 +1370,11 @@ running: delete it, or fix the guest and use it. The CLI says `VM "<ref>"
 exists and is running, but create did not finish:` and then the error. The same
 holds for any failure after the domain exists (grow, playbook, reboot).
 
+A failed grow (`--disk-size`) does not skip the playbook: `create` still runs
+it, reboots and waits for the new boot, and then fails with an error that says
+the disk was not grown and whether a playbook ran. If the playbook or the
+reboot fails too, the error reports both.
+
 `--no-wait` (REST `no_wait`; the TUI form's "Wait for address" set to `no`)
 returns right after the VM starts, with no address and no SSH wait; the result
 is success and the address is usually empty. Use it for a guest whose address
@@ -1873,7 +1878,8 @@ alone; it breaks when the VM is customised.
    and cloud-init's `growpart` does the same at first boot. *If not met:*
    create fails at `grow_disk` (`vmtool grow: cannot find root partition ...`
    for LVM or a whole-disk filesystem), or the filesystem stays at the
-   template's size. A smaller `--disk-size` leaves the template's size: **the
+   template's size; a playbook asked for still runs, and create then exits
+   with the error. A smaller `--disk-size` leaves the template's size: **the
    template's virtual size is every clone's minimum.** *Encrypted root:* vmtool
    grows the partition but never takes a passphrase, so it cannot grow the
    mapping while the VM runs. `resize-disk` (and create's grow step, if the

@@ -39,14 +39,16 @@ func Stub(t *testing.T, scripts map[string]string) string {
 // ansibleScript is the stub `ansible` and `ansible-playbook`. Each call appends
 // one line to the log (@LOG@): "grow" for the grow-disk shell command, "other
 // <argv>" for anything else. STUB_GROW_FAIL makes a grow exit 2 with output;
-// STUB_GROW_OUT is what it prints.
+// STUB_GROW_OUT is what it prints. STUB_OTHER_FAIL and STUB_OTHER_OUT do the
+// same for anything else (a playbook).
 const ansibleScript = `#!/bin/sh
 case "$*" in
 *growpart*)
   echo "grow" >> '@LOG@'
   if [ -n "$STUB_GROW_FAIL" ]; then echo "$STUB_GROW_OUT"; exit 2; fi ;;
 *)
-  echo "other $*" >> '@LOG@' ;;
+  echo "other $*" >> '@LOG@'
+  if [ -n "$STUB_OTHER_FAIL" ]; then echo "$STUB_OTHER_OUT"; exit 2; fi ;;
 esac
 exit 0
 `

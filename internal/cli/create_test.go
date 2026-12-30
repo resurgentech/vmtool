@@ -58,6 +58,7 @@ func (c createFake) ListPools() ([]vmtool.PoolInfo, error) { return nil, nil }
 func (c createFake) ResizeVolume(string, uint64) error     { return nil }
 func (c createFake) Define(vmtool.VMConfig) error          { c.log.add("Define"); return nil }
 func (c createFake) Start(string) error                    { c.log.add("Start"); return nil }
+func (c createFake) Reboot(string) error                   { c.log.add("Reboot"); return nil }
 func (c createFake) Destroy(string) error                  { c.log.add("Destroy"); return nil }
 func (c createFake) Delete(string, bool) error             { c.log.add("Delete"); return nil }
 func (c createFake) WaitForIP(_ string, d time.Duration) (string, error) {
@@ -159,6 +160,26 @@ func TestCreateLaterStageFailurePrintsExistsLine(t *testing.T) {
 	}
 	if strings.Contains(r.out, "created and started") || strings.Contains(r.out, "IP:") {
 		t.Errorf("success lines printed on failure:\n%s", r.out)
+	}
+}
+
+// A failed grow does not skip the playbook, and the command still fails.
+func TestCreateGrowFailureRunsPlaybookAndFails(t *testing.T) {
+	log := installCreateFake(t, "10.0.0.5")
+	t.Setenv("STUB_GROW_FAIL", "1")
+	t.Setenv("STUB_GROW_OUT", "growpart: boom")
+	r := runCreate(t, "", "--inventory", "", "--disk-size", "20", "--playbook", "/p/x.yml")
+	if r.err == nil || !strings.Contains(r.err.Error(), "disk was not grown") || !strings.Contains(r.err.Error(), "x.yml ran") {
+		t.Fatalf("err = %v", r.err)
+	}
+	if !log.has("Reboot") {
+		t.Errorf("no reboot: %v", log.ops)
+	}
+	if !strings.Contains(r.out, "exists and is running, but create did not finish:") {
+		t.Errorf("no exists-and-running line:\n%s", r.out)
+	}
+	if strings.Contains(r.out, "created and started") {
+		t.Errorf("success line printed on failure:\n%s", r.out)
 	}
 }
 

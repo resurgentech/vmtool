@@ -33,7 +33,10 @@ vmtool screenshot hv1/om1 om1.ppm
 - **Growing the disk.** `--disk-size` at create is complete at the first boot.
   `vmtool resize-disk` on a running clone grows the partition, then fails with
   "reboot the VM": growing the encrypted mapping would need the passphrase.
-  Reboot, and the disk is full size.
+  Reboot, and the disk is full size. A create whose grow fails still runs its
+  playbook and then exits with an error. A vmtool built before
+  2026-12-30 skipped the playbook: run it by hand with
+  `vmtool playbook HOST/VM rotate_bot.yml`.
 - **The power button does nothing.** Omarchy ignores it; `vmtool reboot` goes
   through the guest agent and works.
 - NetworkManager runs the network, not systemd-networkd or netplan. The firewall

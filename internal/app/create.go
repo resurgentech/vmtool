@@ -544,32 +544,36 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 	}
 	emit(in, "wait_ssh", "done", "SSH is up", "")
 
+	// A failed grow does not end the create: the playbook may be what replaces
+	// an image's public logins (rotate_bot.yml), so it still runs. The failure
+	// is kept and is in the error create ends with, whatever comes after.
+	var growErr *Error
 	if in.DiskSizeGB > 0 {
 		emit(in, "grow_disk", "start", "growing filesystem", "")
+		out := ""
 		invPath, cleanup, err := vmtool.TempVMInventory(s.Tunnel, ref.Host, ref.Name, auth, credsDir)
-		if err != nil {
-			emit(in, "grow_disk", "error", err.Error(), "")
-			return info, wrap("create", err)
+		if err == nil {
+			out, err = vmtool.GrowDisk(s.Tunnel, invPath) // once: no blind retry
+			cleanup()
 		}
-		out, err := vmtool.GrowDisk(s.Tunnel, invPath) // once: no blind retry
-		cleanup()
 		if err != nil {
 			emit(in, "grow_disk", "error", err.Error(), out)
-			return info, &Error{Kind: KindInternal, Op: "grow_disk", Err: err, Output: out}
+			growErr = &Error{Kind: KindInternal, Op: "grow_disk", Err: err, Output: out}
+		} else {
+			emit(in, "grow_disk", "done", "filesystem grown", "")
 		}
-		emit(in, "grow_disk", "done", "filesystem grown", "")
 	}
 
 	if in.Playbook != "" {
 		pb, err := s.resolvePlaybook(in.Playbook)
 		if err != nil {
-			return info, err
+			return info, withGrowFailure(ref, growErr, err)
 		}
 		emit(in, "playbook", "start", "running "+in.Playbook, "")
 		invPath, cleanup, err := vmtool.TempVMInventory(s.Tunnel, ref.Host, ref.Name, auth, credsDir)
 		if err != nil {
 			emit(in, "playbook", "error", err.Error(), "")
-			return info, wrap("create", err)
+			return info, withGrowFailure(ref, growErr, wrap("create", err))
 		}
 		before := credSnapshot(ref)
 		out, err := vmtool.RunPlaybook(s.Tunnel, invPath, pb, withDeviceID(cfg.Name, in.ExtraVars))
@@ -579,7 +583,7 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		s.handOffCreds(ctx, ref, info.UUID, before, note)
 		if err != nil {
 			emit(in, "playbook", "error", err.Error(), out)
-			return info, &Error{Kind: KindInternal, Op: "playbook", Err: err, Output: out}
+			return info, withGrowFailure(ref, growErr, &Error{Kind: KindInternal, Op: "playbook", Err: err, Output: out})
 		}
 		emit(in, "playbook", "done", in.Playbook+" done", out)
 
@@ -597,7 +601,7 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 		emit(in, "reboot", "start", startMsg, "")
 		if err := m.Reboot(cfg.Name); err != nil {
 			emit(in, "reboot", "error", err.Error(), "")
-			return info, wrap("create", err)
+			return info, withGrowFailure(ref, growErr, wrap("create", err))
 		}
 		out, err = vmtool.WaitNewBoot(s.Tunnel, ref.Host, ref.Name, auth, bootID, sshTimeout,
 			vmtool.SSHClock{Now: s.Now, Sleep: s.SSHSleep})
@@ -607,16 +611,46 @@ func (s *Service) CreateVM(ctx context.Context, m Manager, in CreateVMInput) (*v
 			if cur, ierr := m.Info(cfg.Name); ierr == nil && cur != nil {
 				info = cur
 			}
-			return info, &Error{Kind: KindInternal, Op: "reboot", Err: err, Output: out}
+			return info, withGrowFailure(ref, growErr, &Error{Kind: KindInternal, Op: "reboot", Err: err, Output: out})
 		}
 		emit(in, "reboot", "done", "rebooted: the new boot answers SSH", "")
 	}
 
 	info, err = m.Info(cfg.Name)
 	if err != nil {
-		return nil, wrap("create", err)
+		return nil, withGrowFailure(ref, growErr, wrap("create", err))
+	}
+	if growErr != nil {
+		ran := "no playbook was asked for"
+		if in.Playbook != "" {
+			ran = fmt.Sprintf("the playbook %s ran and the VM was rebooted", in.Playbook)
+		}
+		growErr.Err = fmt.Errorf("%s exists and is running, but its disk was not grown; %s: %w", ref, ran, growErr.Err)
+		return info, growErr
 	}
 	return info, nil
+}
+
+// withGrowFailure is err, a failure of a step after create's grow, together
+// with the grow's own failure (grow, nil when it did not fail: err is then
+// returned as it is). Both errors stay wrapped and both outputs are kept. The
+// Op is the later step's; the Kind is internal, what a failed grow is by
+// itself, so that REST answers 500 with the VM.
+func withGrowFailure(ref VMRef, grow *Error, err error) error {
+	if grow == nil {
+		return err
+	}
+	out := &Error{Kind: KindInternal, Op: "create", Output: grow.Output}
+	var ae *Error
+	if AsError(err, &ae) && ae.Err != nil {
+		out.Op, err = ae.Op, ae.Err
+		if out.Output != "" && ae.Output != "" && !strings.HasSuffix(out.Output, "\n") {
+			out.Output += "\n"
+		}
+		out.Output += ae.Output
+	}
+	out.Err = fmt.Errorf("%w; and the disk of %s was not grown: %w", err, ref, grow.Err)
+	return out
 }
 
 // poolIsThin reports whether the pool named name in pools is a thin pool.

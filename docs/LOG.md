@@ -3362,3 +3362,11 @@ from. Nothing changes for a client whose `.env` holds `VMTOOL_TOKEN` and
 - It describes the client binary only; no spec, daemon or deploy change. docs/CLI.md and README say how to tell a stale binary.
 - Gate: `just check` green.
 - Commits: the commit that adds this entry.
+
+## 2026-12-30 — `create`: a failed disk grow no longer skips the playbook
+
+- When the grow of `--disk-size` fails, create still runs the playbook, reboots and waits for the new boot, and then fails with an error that says the VM is running, the disk was not grown and whether a playbook ran. If the playbook or the reboot fails too, the error reports both.
+- Before, create stopped at the grow, so an image with public logins was left running without its `rotate_bot.yml`.
+- `internal/app` only; no spec change. README, docs/design/spec-first.md and OMARCHY.md say so. Not tried on a real VM.
+- Gate: `just check` green.
+- Commits: the commit that adds this entry.

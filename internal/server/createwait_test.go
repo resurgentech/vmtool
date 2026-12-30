@@ -107,6 +107,24 @@ func TestCreateVMWaitSSHFailureIs500WithVM(t *testing.T) {
 	}
 }
 
+// A failed grow still runs the playbook; the answer is the same 500 with the
+// VM and the grow's output.
+func TestCreateVMGrowFailureIs500WithVM(t *testing.T) {
+	t.Setenv("STUB_GROW_FAIL", "1")
+	t.Setenv("STUB_GROW_OUT", "growpart: boom")
+	fm := &fakeMgr{ip: "10.0.0.5"}
+	h := createServer(t, fm, &app.Service{})
+	rec := do(h, "POST", "/v1/hosts/box/vms", `{"name":"web","image":"u.qcow2","disk_size":20,"playbook":"/p/x.yml"}`)
+	if rec.Code != 500 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	for _, want := range []string{"disk was not grown", "x.yml ran", "growpart: boom", `"vm"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body lacks %q: %s", want, rec.Body)
+		}
+	}
+}
+
 func TestServerServiceGetsConfigWaits(t *testing.T) {
 	s := &Server{Config: &config.Config{IPWaitSeconds: 45, SSHWaitSeconds: 50}}
 	s.Handler()
